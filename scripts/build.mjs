@@ -1,0 +1,540 @@
+// Builds the static website into dist/ from data/catalog.json.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { CATEGORIES, COLOR_ORDER, slugify } from './lib/normalize.mjs';
+import { collectionsFor } from './lib/collections.mjs';
+import { GUIDES } from './lib/guides.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const readJson = (f) => JSON.parse(fs.readFileSync(path.join(root, f), 'utf8'));
+const cfg = readJson('site.config.json');
+const catalog = readJson('data/catalog.json');
+const affiliates = readJson('data/affiliates.json').stores || {};
+const history = fs.existsSync(path.join(root, 'data/price-history.json')) ? readJson('data/price-history.json') : {};
+const OUT = path.join(root, 'dist');
+const VER = Date.now().toString(36);
+const UPDATED = catalog.generatedAt.slice(0, 10);
+const UPDATED_HUMAN = new Date(catalog.generatedAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+
+// ---------- output ----------
+const written = new Set();
+function write(rel, content) {
+  const f = path.join(OUT, rel);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, content);
+  written.add(rel.split(path.sep).join('/'));
+}
+const page = (p, html) => write(path.join(p, 'index.html'), html);
+
+// ---------- helpers ----------
+const h = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const BASE = (cfg.basePath || '').replace(/\/$/, '');
+const u = (p) => BASE + p;
+const abs = (p) => cfg.baseUrl.replace(/\/$/, '') + BASE + p;
+const NF = {};
+function fmt(n, cur = 'USD') {
+  const v = Number(n);
+  const key = cur + (Number.isInteger(v) ? '0' : '2');
+  NF[key] ||= new Intl.NumberFormat('en-US', { style: 'currency', currency: cur, minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 });
+  return NF[key].format(v);
+}
+const priceUsd = (n) => `<span class="pr" data-usd="${n}">${fmt(n)}</span>`;
+const priceNative = (amt, cur) => `<span data-amt="${amt}" data-cur="${cur}">${fmt(amt, cur)}</span>`;
+const stores = Object.fromEntries(catalog.stores.map((s) => [s.id, s]));
+const storeName = (id) => stores[id]?.name || id;
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const median = (a) => { const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const round2 = (n) => Math.round(n * 100) / 100;
+
+function imgUrl(src, w) {
+  if (!src) return '';
+  try {
+    const url = new URL(src.startsWith('//') ? 'https:' + src : src);
+    url.searchParams.set('width', String(w));
+    return url.toString();
+  } catch { return src; }
+}
+function outLink(l) {
+  const tpl = affiliates[l.store]?.linkTemplate;
+  if (!tpl) return l.url;
+  return tpl.replace('{url_encoded}', encodeURIComponent(l.url)).replace('{url}', l.url);
+}
+const COLOR_HEX = { white: '#f7f7f4', unbleached: '#e6d9bd', blue: '#2f6fd6', navy: '#1f2a52', black: '#141414', grey: '#8a8d91', green: '#3f7d4a', red: '#c23b3b', pink: '#e58bb0', purple: '#7b4bb7', yellow: '#e6c229', orange: '#e8892b', brown: '#7a4f2a', camo: 'linear-gradient(135deg,#556b2f 0 33%,#8b7d5a 33% 66%,#3b3a2a 66%)' };
+const COLOR_NAME = (c) => c[0].toUpperCase() + c.slice(1);
+const swatch = (c) => `<span class="sw" style="background:${COLOR_HEX[c]}" title="${COLOR_NAME(c)}"></span>`;
+const SIZE_ORDER = ['A0', 'A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'F0', 'F1', 'F2', 'F3', 'F4', 'F5', 'XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL', '4XL', 'Kids'];
+const sortSizes = (a) => [...a].sort((x, y) => SIZE_ORDER.indexOf(x) - SIZE_ORDER.indexOf(y));
+const shortTitle = (p) => p.title.startsWith(p.brand + ' ') ? p.title.slice(p.brand.length + 1) : p.title;
+const COL_LIMIT = 96;
+const score = (p) => p.stores.length * 10 + Math.min(p.discount, 50) / 5 + p.buckets.length * 0.3 + p.colors.length * 0.2;
+
+// ---------- photos (Unsplash License: free for commercial use, served from the Unsplash CDN) ----------
+const PH = {
+  throw: { id: 'photo-1659137834052-7360235e9db5', alt: 'Jiu-jitsu athlete in a blue gi throwing an opponent in a white gi', pos: '50% 35%' },
+  blueWhite: { id: 'photo-1564415315949-7a0c4c73aab4', alt: 'Two athletes in blue and white gis grappling at a competition' },
+  nogiCrowd: { id: 'photo-1780476870847-1023657f91cb', alt: 'No-gi grappling match in front of a crowd' },
+  nogiMat: { id: 'photo-1780476870868-d0e04e940c62', alt: 'Two grapplers in rash guards fighting for position' },
+  nogiTakedown: { id: 'photo-1780476870650-5f5ef733c78e', alt: 'No-gi grapplers hand fighting on the mat' },
+  nogiGym: { id: 'photo-1682545888368-587f56efd06e', alt: 'No-gi training session in a gym' },
+  grips: { id: 'photo-1676220672943-5100a727ba36', alt: 'Close-up of gi grips during a roll' },
+  whiteGis: { id: 'photo-1677170202299-d2edadfa76a1', alt: 'Two training partners in white gis rolling' },
+  guard: { id: 'photo-1681923445357-0679553160da', alt: 'Black and white photo of a guard pass in white gis' },
+  studio: { id: 'photo-1599677099973-995395c04be1', alt: 'Jiu-jitsu class training in white gis' },
+  darkRoll: { id: 'photo-1747331796135-0e2354a712e4', alt: 'Two athletes in gis grappling on a dark mat' },
+  belt: { id: 'photo-1656653121475-e33829581294', alt: 'Athlete tightening a black belt over a white gi' },
+  portrait: { id: 'photo-1720730978839-844e7214e1ca', alt: 'Jiu-jitsu athlete in a white gi' },
+  women: { id: 'photo-1684909927287-a4f731d0806d', alt: 'Female jiu-jitsu athlete in a gi', pos: '50% 22%' },
+  nogiArena: { id: 'photo-1780476870579-d34bebf82194', alt: 'Two grapplers fighting on the mat in front of spectators', pos: '50% 75%' },
+  nogiPin: { id: 'photo-1780476870511-3a707d4350d3', alt: 'No-gi grappler controlling his opponent on the mat', pos: '50% 70%' },
+  giClass: { id: 'photo-1585537884613-1a9bcd024983', alt: 'Jiu-jitsu training partners in gis on the mat' },
+};
+// wide slots (hero, banners, split tiles) use landscape photos; tall tiles use portrait ones
+const HERO_SLIDES = [PH.whiteGis, PH.throw, PH.nogiArena, PH.giClass, PH.guard];
+const CAT_TILE = { gi: PH.grips, rashguard: PH.nogiMat, shorts: PH.nogiTakedown, spats: PH.nogiGym, belt: PH.belt };
+const CAT_PHOTO = { gi: PH.giClass, rashguard: PH.nogiArena, shorts: PH.nogiPin, spats: PH.nogiGym, belt: PH.belt };
+const GUIDE_PHOTO = { 'bjj-gi-size-chart': PH.whiteGis, 'how-to-choose-a-bjj-gi': PH.guard, 'no-gi-gear-guide': PH.nogiPin };
+const unsplash = (ph, w) => `https://images.unsplash.com/${ph.id}?auto=format&fit=max&w=${w}&q=65`;
+function photo(ph, { w, hgt, cls = '', eager = false, sizes = '100vw' }) {
+  const srcset = [480, 800, 1200, 1800, 2400].filter((x) => x <= Math.max(w, 480)).map((x) => `${unsplash(ph, x)} ${x}w`).join(', ');
+  return `<img class="${cls}" src="${unsplash(ph, w)}" srcset="${srcset}" sizes="${sizes}" alt="${h(ph.alt)}" width="${w}" height="${hgt}"${ph.pos ? ` style="object-position:${ph.pos}"` : ''}${eager ? ' fetchpriority="high"' : ' loading="lazy"'} decoding="async">`;
+}
+function banner(ph, inner, crumbs) {
+  return `<section class="banner bleed">${photo(ph, { w: 2400, hgt: 700, cls: 'banner-img', eager: true })}<div class="banner-shade"></div>
+<div class="wrap banner-inner">${crumbs ? breadcrumbs(crumbs) : ''}${inner}</div></section>`;
+}
+
+// ---------- data ----------
+const products = catalog.products;
+const bySlug = new Map(products.map((p) => [p.slug, p]));
+const byCat = {};
+for (const cat of Object.keys(CATEGORIES)) byCat[cat] = products.filter((p) => p.cat === cat).sort((a, b) => score(b) - score(a));
+const collections = {};
+const allCollections = [];
+for (const cat of Object.keys(CATEGORIES)) {
+  collections[cat] = collectionsFor(cat, byCat[cat], cfg.minCollectionSize || 6);
+  allCollections.push(...collections[cat]);
+}
+const collectionPaths = new Set(allCollections.map((c) => c.path));
+const memberOf = new Map(); // product slug -> collections it appears in
+for (const c of allCollections) for (const p of c.items) { if (!memberOf.has(p.slug)) memberOf.set(p.slug, []); memberOf.get(p.slug).push(c); }
+const brandList = [...new Set(products.map((p) => p.brand))].sort((a, b) => a.localeCompare(b));
+const storeCount = catalog.stores.filter((s) => s.listings > 0).length;
+
+// ---------- layout ----------
+function breadcrumbs(crumbs) {
+  return `<nav class="crumbs" aria-label="Breadcrumb">${crumbs.map((c, i) => (i < crumbs.length - 1 ? `<a href="${u(c[1])}">${h(c[0])}</a><span aria-hidden="true">/</span>` : `<span aria-current="page">${h(c[0])}</span>`)).join('')}</nav>`;
+}
+const breadcrumbLd = (crumbs) => ({ '@context': 'https://schema.org', '@type': 'BreadcrumbList', itemListElement: crumbs.map((c, i) => ({ '@type': 'ListItem', position: i + 1, name: c[0], item: abs(c[1]) })) });
+const LOGO = `<svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><rect x="2" y="12" width="28" height="8" rx="2" fill="currentColor"/><rect x="20" y="12" width="6" height="8" fill="var(--belt-bar)"/></svg>`;
+
+function header() {
+  const nav = Object.entries(CATEGORIES).map(([, c]) => `<a href="${u('/' + c.slug + '/')}">${h(c.plural.replace('Grappling ', '').replace(' & Leggings', ''))}</a>`).join('');
+  return `<header class="site-head"><div class="wrap head-row">
+<a class="logo" href="${u('/')}">${LOGO}<span>${h(cfg.name)}</span></a>
+<div class="search"><input type="search" id="q" placeholder="Search gis, rash guards, brands…" autocomplete="off" aria-label="Search products"><div id="q-res" class="q-res" hidden></div></div>
+<label class="cur"><span class="sr">Currency</span><select id="cur" aria-label="Currency"><option>USD</option><option>EUR</option><option>GBP</option><option>CAD</option><option>AUD</option></select></label>
+</div><nav class="wrap main-nav" aria-label="Categories">${nav}<a href="${u('/deals/')}" class="hot">Deals</a><a href="${u('/guides/')}">Guides</a></nav></header>`;
+}
+function footer() {
+  return `<footer class="site-foot"><div class="wrap foot-grid">
+<div><strong>${h(cfg.name)}</strong><p>${h(cfg.tagline)}. Prices are checked automatically every day. Last update: ${UPDATED_HUMAN}.</p>
+<p class="small">We may earn a commission when you buy through links on this site, at no extra cost to you. It never changes the order of prices: the cheapest in-stock offer is always shown first.</p></div>
+<div><strong>Compare</strong>${Object.values(CATEGORIES).map((c) => `<a href="${u('/' + c.slug + '/')}">${h(c.plural)}</a>`).join('')}<a href="${u('/deals/')}">Deals</a></div>
+<div><strong>Learn</strong>${GUIDES.map((g) => `<a href="${u('/guides/' + g.slug + '/')}">${h(g.h1)}</a>`).join('')}<a href="${u('/brands/')}">All brands</a><a href="${u('/stores/')}">Stores we track</a><a href="${u('/about/')}">How we compare</a></div>
+</div><div class="wrap small foot-credit">Photos: <a href="https://unsplash.com/?utm_source=${encodeURIComponent(cfg.name)}&amp;utm_medium=referral" target="_blank" rel="noopener">Unsplash</a>. Product images belong to their brands.</div></footer>`;
+}
+// Pages Google should not index (no real comparison yet). They stay reachable for visitors and keep passing links.
+const noindexPaths = new Set();
+function layout({ title, desc, path: p, body, jsonld = [], crumbs = null, ogImage = '', crumbsInBanner = false, noindex = false }) {
+  const ld = [...jsonld];
+  if (crumbs) ld.push(breadcrumbLd(crumbs));
+  if (noindex) noindexPaths.add(p);
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<script>document.documentElement.className='js'</script><link rel="preconnect" href="https://images.unsplash.com"><link rel="preconnect" href="https://cdn.shopify.com">
+<title>${h(title)}</title><meta name="description" content="${h(desc)}">${noindex ? '<meta name="robots" content="noindex,follow">' : `<link rel="canonical" href="${abs(p)}">`}
+<meta property="og:site_name" content="${h(cfg.name)}"><meta property="og:title" content="${h(title)}"><meta property="og:description" content="${h(desc)}"><meta property="og:url" content="${abs(p)}"><meta property="og:type" content="website">${ogImage ? `<meta property="og:image" content="${h(imgUrl(ogImage, 1000))}">` : ''}
+<meta name="theme-color" content="#0f1b33"><link rel="icon" href="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="2" y="12" width="28" height="8" rx="2" fill="#0f1b33"/><rect x="20" y="12" width="6" height="8" fill="#e33"/></svg>')}">
+<link rel="stylesheet" href="${u('/assets/style.css')}?v=${VER}">
+${ld.map((x) => `<script type="application/ld+json">${JSON.stringify(x).replace(/</g, '\\u003c')}</script>`).join('\n')}
+<script>window.GS=${JSON.stringify({ base: BASE, rates: catalog.rates })}</script>
+</head><body>${header()}<main class="wrap">${crumbs && !crumbsInBanner ? breadcrumbs(crumbs) : ''}${body}</main>${footer()}<script src="${u('/assets/app.js')}?v=${VER}" defer></script></body></html>`;
+}
+
+// ---------- components ----------
+function card(p) {
+  const disc = p.discount >= 5 ? `<span class="badge sale">−${p.discount}%</span>` : '';
+  const many = p.stores.length > 1 ? `<span class="badge multi">${p.stores.length} stores</span>` : '';
+  return `<a class="card" href="${u('/p/' + p.slug + '/')}"><div class="card-img">${p.image ? `<img src="${h(imgUrl(p.image, 400))}" alt="${h(p.title)}" loading="lazy" decoding="async" width="400" height="400">` : ''}${disc}${many}</div>
+<div class="card-body"><div class="card-brand">${h(p.brand)}</div><div class="card-title">${h(shortTitle(p))}</div>
+<div class="card-colors">${p.colors.slice(0, 6).map(swatch).join('')}</div>
+<div class="card-price"><span class="from">from</span> ${priceUsd(p.minUsd)}${p.bestCompare > 0 ? ` <s>${priceNative(p.bestCompare, p.bestCurrency)}</s>` : ''}</div>
+<div class="card-store">at ${h(storeName(p.bestStore))}</div></div></a>`;
+}
+const grid = (items) => `<div class="grid">${items.map(card).join('')}</div>`;
+const guideCard = (g) => `<a class="guide-card" href="${u('/guides/' + g.slug + '/')}">${photo(GUIDE_PHOTO[g.slug] || PH.studio, { w: 640, hgt: 360, sizes: '(max-width: 640px) 100vw, 33vw' })}<span class="guide-text"><strong>${h(g.h1)}</strong><span class="small">${h(g.desc)}</span></span></a>`;
+
+function compareTable(items) {
+  return `<div class="table-wrap"><table class="cmp"><thead><tr><th>Product</th><th>Lowest price</th><th>Store</th><th>Stores</th><th>Discount</th></tr></thead><tbody>
+${items.map((p) => `<tr><td><a href="${u('/p/' + p.slug + '/')}">${h(p.title)}</a></td><td>${priceUsd(p.minUsd)}</td><td>${h(storeName(p.bestStore))}</td><td>${p.stores.length}</td><td>${p.discount > 0 ? '−' + p.discount + '%' : '—'}</td></tr>`).join('')}
+</tbody></table></div>`;
+}
+
+function statsFor(items) {
+  const prices = items.map((p) => p.minUsd);
+  const cheapest = items.reduce((a, b) => (b.minUsd < a.minUsd ? b : a));
+  const sale = items.filter((p) => p.discount >= 10);
+  const deal = sale.length ? sale.reduce((a, b) => (b.discount > a.discount ? b : a)) : null;
+  const brandCounts = {};
+  for (const p of items) brandCounts[p.brand] = (brandCounts[p.brand] || 0) + 1;
+  const brands = Object.entries(brandCounts).sort((a, b) => b[1] - a[1]);
+  const storeSet = new Set(items.flatMap((p) => p.stores));
+  const widest = items.reduce((a, b) => (b.stores.length > a.stores.length ? b : a));
+  return { min: Math.min(...prices), max: Math.max(...prices), median: round2(median(prices)), cheapest, sale, deal, brands, stores: storeSet.size, widest };
+}
+
+// ---------- category pages ----------
+function compact(p) {
+  return {
+    s: p.slug, t: shortTitle(p), b: p.brand, a: p.audience, c: p.colors, z: p.buckets, p: p.minUsd,
+    d: p.discount, n: p.stores.length, i: p.image ? imgUrl(p.image, 400) : '', st: storeName(p.bestStore),
+    cp: p.bestCompare || 0, cc: p.bestCurrency, sc: Math.round(score(p) * 10) / 10,
+    l: p.attrs.light ? 1 : 0, f: p.attrs.ibjjf ? 1 : 0, w: p.attrs.weave || '', v: p.attrs.sleeve || '', y: p.attrs.style || '',
+  };
+}
+
+function facetBox(name, label, options, type = 'checkbox') {
+  if (!options.length) return '';
+  return `<fieldset class="facet" data-facet="${name}"><legend>${h(label)}</legend>${options.map(([val, text, n, extra]) => `<label class="opt"><input type="${type}" name="${name}" value="${h(val)}">${extra || ''}<span>${h(text)}</span>${n != null ? `<em>${n}</em>` : ''}</label>`).join('')}</fieldset>`;
+}
+function count(items, fn) { const m = new Map(); for (const p of items) for (const k of [].concat(fn(p))) if (k) m.set(k, (m.get(k) || 0) + 1); return m; }
+
+function categoryPage(cat) {
+  const C = CATEGORIES[cat];
+  const items = byCat[cat];
+  if (!items.length) return;
+  const st = statsFor(items);
+  write(`data/${C.slug}.json`, JSON.stringify(items.map(compact)));
+  const aud = count(items, (p) => p.audience);
+  const sizes = count(items, (p) => p.buckets);
+  const colors = count(items, (p) => p.colors);
+  const brands = count(items, (p) => p.brand);
+  const sortedPrices = items.map((p) => p.minUsd).sort((a, b) => a - b);
+  const maxPrice = Math.ceil(sortedPrices[Math.floor(0.98 * (sortedPrices.length - 1))] / 10) * 10;
+  const lcPlural = C.plural.toLowerCase().replace('bjj', 'BJJ');
+  const facets = [
+    facetBox('a', 'For', [['men', 'Men', aud.get('men')], ['women', 'Women', aud.get('women')], ['kids', 'Kids', aud.get('kids')]].filter((o) => o[2])),
+    facetBox('z', 'Size in stock', sortSizes([...sizes.keys()]).map((s) => [s, s, sizes.get(s)])),
+    facetBox('c', 'Colour', COLOR_ORDER.filter((c) => colors.has(c)).map((c) => [c, COLOR_NAME(c), colors.get(c), swatch(c)])),
+    cat === 'gi' ? facetBox('x', 'Features', [['l', 'Lightweight', items.filter((p) => p.attrs.light).length], ['f', 'IBJJF approved', items.filter((p) => p.attrs.ibjjf).length]].filter((o) => o[2])) : '',
+    cat === 'gi' ? facetBox('w', 'Weave', ['pearl', 'gold', 'ripstop', 'crystal', 'honeycomb', 'hemp'].map((w) => [w, COLOR_NAME(w), items.filter((p) => p.attrs.weave === w).length]).filter((o) => o[2])) : '',
+    cat === 'rashguard' ? facetBox('v', 'Sleeve', [['long', 'Long sleeve', items.filter((p) => p.attrs.sleeve === 'long').length], ['short', 'Short sleeve', items.filter((p) => p.attrs.sleeve === 'short').length]].filter((o) => o[2])) : '',
+    cat === 'shorts' ? facetBox('y', 'Style', [['standard', 'Grappling shorts'], ['hybrid', 'Hybrid (lined)'], ['compression', 'Compression / vale tudo']].map(([v, t]) => [v, t, items.filter((p) => p.attrs.style === v).length]).filter((o) => o[2])) : '',
+    facetBox('b', 'Brand', [...brands.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([b, n]) => [b, b, n])),
+  ].join('');
+  const topCols = collections[cat].filter((c) => !c.brand).slice(0, 18);
+  const crumbs = [['Home', '/'], [C.plural, `/${C.slug}/`]];
+  const body = `${banner(CAT_PHOTO[cat], `<h1>Compare ${h(C.plural)}</h1>
+<p class="banner-lead">${items.length} ${h(lcPlural)} from ${st.brands.length} brands and ${st.stores} stores, with prices from ${priceUsd(st.min)}. Updated ${UPDATED_HUMAN}.</p>`, crumbs)}
+<div class="chips">${topCols.map((c) => `<a class="chip" href="${u(c.path)}">${h(c.h1.replace(' ' + C.plural, '').replace(C.plural + ' ', ''))}</a>`).join('')}</div>
+<div class="browse" id="browse" data-src="${u('/data/' + C.slug + '.json')}" data-max="${maxPrice}">
+<aside class="filters" id="filters"><button class="btn ghost filters-toggle" type="button" aria-expanded="false" aria-controls="filters-body">Filters</button>
+<div id="filters-body" class="filters-body">
+<fieldset class="facet"><legend>Max price</legend><input type="range" name="pmax" min="0" max="${maxPrice}" step="5" value="${maxPrice}" aria-label="Maximum price"><output id="pmax-out">Any</output></fieldset>
+<fieldset class="facet"><legend>Deals</legend><label class="opt"><input type="checkbox" name="sale" value="1"><span>On sale only</span></label><label class="opt"><input type="checkbox" name="multi" value="1"><span>Sold by 2+ stores</span></label></fieldset>
+${facets}<button class="btn ghost" type="button" id="reset">Reset filters</button></div></aside>
+<section class="results"><div class="results-bar"><span id="count">${items.length} products</span><label>Sort <select id="sort"><option value="pop">Most compared</option><option value="asc">Price: low to high</option><option value="desc">Price: high to low</option><option value="disc">Biggest discount</option></select></label></div>
+<div class="grid" id="grid">${items.slice(0, 48).map(card).join('')}</div>
+<button class="btn" id="more" type="button"${items.length > 48 ? '' : ' hidden'}>Show more</button></section></div>`;
+  page(`/${C.slug}/`, layout({
+    title: `${C.plural}: Compare Prices Across ${st.stores} Stores (${UPDATED.slice(0, 4)}) | ${cfg.name}`,
+    desc: `Compare ${items.length} ${C.plural.toLowerCase()} from ${st.brands.slice(0, 5).map((b) => b[0]).join(', ')} and more. Lowest price today ${fmt(st.min)}, updated daily.`,
+    path: `/${C.slug}/`, body, crumbs, crumbsInBanner: true,
+  }));
+}
+
+// ---------- collection pages ----------
+function collectionPage(col) {
+  const C = CATEGORIES[col.cat];
+  let items = [...col.items];
+  if (col.sort === 'price') items.sort((a, b) => a.minUsd - b.minUsd);
+  else if (col.sort === 'discount') items.sort((a, b) => b.discount - a.discount);
+  const st = statsFor(items);
+  const lname = col.h1.toLowerCase().replace('bjj', 'BJJ').replace('ibjjf', 'IBJJF').replace(/\ba(\d)\b/g, 'A$1').replace(/\bf(\d)\b/g, 'F$1');
+  const brandsTxt = st.brands.slice(0, 6).map(([b, n]) => `${b} (${n})`).join(', ');
+  const intro = `We compared <strong>${items.length} ${h(lname)}</strong> from ${plural(st.brands.length, 'brand')} across ${plural(st.stores, 'store')}. The cheapest right now is the <a href="${u('/p/' + st.cheapest.slug + '/')}">${h(st.cheapest.title)}</a> at ${h(storeName(st.cheapest.bestStore))} for ${priceUsd(st.cheapest.minUsd)}; the median price is ${priceUsd(st.median)}.${st.sale.length ? ` ${st.sale.length} ${st.sale.length === 1 ? 'is' : 'are'} on sale today${st.deal ? `, the biggest discount being −${st.deal.discount}% on the <a href="${u('/p/' + st.deal.slug + '/')}">${h(st.deal.title)}</a>` : ''}.` : ''}`;
+  const picks = [
+    ['Cheapest', st.cheapest],
+    st.deal ? ['Biggest discount', st.deal] : null,
+    st.widest.stores.length > 1 ? ['Most stores', st.widest] : null,
+  ].filter(Boolean);
+  const faq = [
+    [`What is the cheapest ${lname.replace(/s$/, '')} right now?`, `The ${st.cheapest.title} at ${storeName(st.cheapest.bestStore)}, from ${fmt(st.cheapest.minUsd)} (checked ${UPDATED_HUMAN}).`],
+    [`How much do ${lname} cost?`, `Across the ${items.length} products we track, prices range from ${fmt(st.min)} to ${fmt(st.max)}, with a median of ${fmt(st.median)}.`],
+    [`Which brands make ${lname}?`, `${brandsTxt}${st.brands.length > 6 ? ` and ${st.brands.length - 6} more` : ''}.`],
+  ];
+  if (st.deal) faq.push([`Are any ${lname} on sale?`, `Yes, ${st.sale.length} of them. The biggest discount today is ${st.deal.discount}% on the ${st.deal.title} at ${storeName(st.deal.bestStore)}.`]);
+  const related = collections[col.cat].filter((c) => c !== col && (c.brand === col.brand || !col.brand)).slice(0, 14);
+  const crumbs = [['Home', '/'], [C.plural, `/${C.slug}/`], [col.h1, col.path]];
+  const ph = col.cat === 'gi' && col.slug.startsWith('women') ? PH.women : col.slug === 'lightweight' || col.slug.startsWith('ibjjf') ? PH.throw : col.cat === 'gi' && col.slug.startsWith('white') ? PH.whiteGis : CAT_PHOTO[col.cat];
+  const body = `${banner(ph, `<h1>${h(col.h1)}</h1><p class="banner-lead">${items.length} compared across ${plural(st.stores, 'store')} · from ${priceUsd(st.min)} · updated ${UPDATED_HUMAN}</p>`, crumbs)}
+<p class="lead">${intro}</p>${col.context ? `<p class="context">${h(col.context)}</p>` : ''}
+<div class="picks">${picks.map(([label, p]) => `<a class="pick" href="${u('/p/' + p.slug + '/')}"><span class="pick-label">${label}</span>${p.image ? `<img src="${h(imgUrl(p.image, 160))}" alt="" loading="lazy" width="80" height="80">` : ''}<span class="pick-title">${h(p.title)}</span><span class="pick-price">${priceUsd(p.minUsd)} <small>at ${h(storeName(p.bestStore))}</small></span></a>`).join('')}</div>
+<h2>Top ${Math.min(10, items.length)} compared</h2>${compareTable(items.slice(0, 10))}
+<h2>All ${items.length} ${h(lname)}</h2>${grid(items.slice(0, COL_LIMIT))}${items.length > COL_LIMIT ? `<p class="see-all"><a class="btn" href="${u('/' + C.slug + '/')}${col.q ? '?' + h(col.q) : ''}">Browse all ${items.length} with filters</a></p>` : ''}
+<h2>FAQ</h2><div class="faq">${faq.map(([q, a]) => `<details><summary>${h(q)}</summary><p>${h(a)}</p></details>`).join('')}</div>
+${related.length ? `<h2>Related</h2><div class="chips">${related.map((c) => `<a class="chip" href="${u(c.path)}">${h(c.h1)}</a>`).join('')}</div>` : ''}`;
+  const jsonld = [
+    { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faq.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) },
+    { '@context': 'https://schema.org', '@type': 'ItemList', name: col.h1, numberOfItems: items.length, itemListElement: items.slice(0, 30).map((p, i) => ({ '@type': 'ListItem', position: i + 1, url: abs('/p/' + p.slug + '/'), name: p.title })) },
+  ];
+  page(col.path, layout({
+    title: `${col.h1}: ${items.length} Compared, from ${fmt(st.min)} (${UPDATED.slice(0, 4)}) | ${cfg.name}`,
+    desc: `${items.length} ${lname} compared across ${st.stores} stores. Cheapest: ${st.cheapest.title} at ${fmt(st.cheapest.minUsd)}. Prices updated daily.`,
+    path: col.path, body, jsonld, ogImage: st.cheapest.image, crumbs, crumbsInBanner: true,
+  }));
+}
+
+// ---------- product pages ----------
+function sparkline(points) {
+  if (!points || points.length < 2) return '';
+  const vals = points.map((p) => p[1]);
+  const min = Math.min(...vals), max = Math.max(...vals);
+  const W = 320, H = 60, pad = 4;
+  const x = (i) => pad + (i * (W - 2 * pad)) / (points.length - 1);
+  const y = (v) => (max === min ? H / 2 : pad + ((max - v) * (H - 2 * pad)) / (max - min));
+  const d = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p[1]).toFixed(1)}`).join('');
+  const low = points.reduce((a, b) => (b[1] < a[1] ? b : a));
+  return `<div class="history"><h2>Price history</h2><svg viewBox="0 0 ${W} ${H}" class="spark" role="img" aria-label="Lowest price over time"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+<p class="small">Lowest price we have recorded: ${priceUsd(low[1])} on ${low[0]}. Tracking since ${points[0][0]}.</p></div>`;
+}
+
+function productPage(p) {
+  const C = CATEGORIES[p.cat];
+  const live = p.listings.filter((l) => l.inStock);
+  const out = p.listings.filter((l) => !l.inStock);
+  const best = live[0];
+  const savings = p.maxUsd > p.minUsd ? Math.round((1 - p.minUsd / p.maxUsd) * 100) : 0;
+  const specs = [
+    ['Brand', `<a href="${u('/brands/' + slugify(p.brand) + '/')}">${h(p.brand)}</a>`],
+    ['Category', `<a href="${u('/' + C.slug + '/')}">${h(C.plural)}</a>`],
+    ['For', { men: 'Men / unisex', women: 'Women', kids: 'Kids' }[p.audience]],
+    p.attrs.gsm ? ['Fabric weight', `${p.attrs.gsm} gsm`] : null,
+    p.attrs.weave ? ['Weave', COLOR_NAME(p.attrs.weave)] : null,
+    p.attrs.ibjjf ? ['IBJJF', p.cat === 'gi' ? 'Described as IBJJF compliant' : 'Ranked / IBJJF'] : null,
+    p.attrs.light ? ['Weight class', 'Lightweight'] : null,
+    p.attrs.sleeve ? ['Sleeve', p.attrs.sleeve === 'long' ? 'Long sleeve' : 'Short sleeve'] : null,
+    p.attrs.style ? ['Style', { standard: 'Grappling shorts', hybrid: 'Hybrid (lined)', compression: 'Compression / vale tudo' }[p.attrs.style]] : null,
+    p.colors.length ? ['Colours', p.colors.map((c) => `${swatch(c)} ${COLOR_NAME(c)}`).join(' &nbsp;')] : null,
+    p.buckets.length ? ['Sizes in stock', sortSizes(p.buckets).join(', ')] : null,
+  ].filter(Boolean);
+  const rows = (ls, inStock) => ls.map((l) => `<tr class="${inStock ? '' : 'oos'}${inStock && l === best ? ' best' : ''}">
+<td data-label="Store"><strong>${h(storeName(l.store))}</strong><span class="small">${h(stores[l.store]?.country || '')}</span></td>
+<td data-label="Colour">${l.colors.map(swatch).join('')} ${h(l.colorLabel)}</td>
+<td data-label="Price"><strong>${priceNative(l.price, l.currency)}</strong>${l.compare ? ` <s>${priceNative(l.compare, l.currency)}</s>` : ''}<span class="approx small"${l.currency === 'USD' ? ' hidden' : ''}>≈ ${priceUsd(l.usd)}</span></td>
+<td data-label="Sizes" class="small">${inStock ? h(l.sizes.slice(0, 14).join(' · ')) || '—' : 'Out of stock'}</td>
+<td><a class="btn${inStock && l === best ? '' : ' ghost'}" href="${h(outLink(l))}" target="_blank" rel="sponsored nofollow noopener">${inStock ? 'View deal' : 'Check'}</a></td></tr>`).join('');
+  const similar = byCat[p.cat].filter((q) => q.slug !== p.slug && q.audience === p.audience).sort((a, b) => Math.abs(a.minUsd - p.minUsd) - Math.abs(b.minUsd - p.minUsd)).slice(0, 8);
+  const sameBrand = byCat[p.cat].filter((q) => q.slug !== p.slug && q.brand === p.brand).slice(0, 4);
+  const cols = (memberOf.get(p.slug) || []).slice(0, 12);
+  const summary = `The ${h(p.title)} is listed by ${plural(p.stores.length, 'store')} we track. The best price today is ${priceNative(best.price, best.currency)} at ${h(storeName(best.store))}${savings >= 5 ? `, ${savings}% less than the most expensive in-stock offer` : ''}${p.discount >= 5 ? `, and ${p.discount}% below its regular price` : ''}.`;
+  const body = `<div class="product"><div class="product-media">${p.image ? `<img src="${h(imgUrl(p.image, 800))}" alt="${h(p.title)}" width="800" height="800">` : ''}</div>
+<div class="product-info"><div class="card-brand">${h(p.brand)}</div><h1>${h(p.title)}</h1>
+<div class="best-box"><span class="small">Best price today</span><div class="best-price">${priceNative(best.price, best.currency)} <span class="approx"${best.currency === 'USD' ? ' hidden' : ''}>≈ ${priceUsd(best.usd)}</span></div>
+<div class="small">at <strong>${h(storeName(best.store))}</strong>${best.compare ? ` · was ${priceNative(best.compare, best.currency)}` : ''}</div>
+<a class="btn big" href="${h(outLink(best))}" target="_blank" rel="sponsored nofollow noopener">View deal at ${h(storeName(best.store))}</a></div>
+<p>${summary}</p>
+<dl class="specs">${specs.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></div></div>
+<h2>Compare prices (${plural(p.listings.length, 'offer')})</h2>
+<div class="table-wrap"><table class="offers"><thead><tr><th>Store</th><th>Colour</th><th>Price</th><th>Sizes in stock</th><th></th></tr></thead><tbody>${rows(live, true)}${rows(out, false)}</tbody></table></div>
+<p class="small muted">Prices as listed by each store on ${UPDATED_HUMAN}, before shipping and local taxes. Converted prices are approximate.</p>
+${sparkline(history[p.slug])}
+${cols.length ? `<h2>Compare with</h2><div class="chips">${cols.map((c) => `<a class="chip" href="${u(c.path)}">${h(c.h1)}</a>`).join('')}</div>` : ''}
+${similar.length ? `<h2>Similar price</h2>${grid(similar)}` : ''}
+${sameBrand.length ? `<h2>More from ${h(p.brand)}</h2>${grid(sameBrand)}` : ''}`;
+  const jsonld = [{
+    '@context': 'https://schema.org', '@type': 'Product', name: p.title, brand: { '@type': 'Brand', name: p.brand }, image: p.image ? [imgUrl(p.image, 800)] : undefined,
+    category: C.plural,
+    offers: live.slice(0, 20).map((l) => ({ '@type': 'Offer', price: l.price, priceCurrency: l.currency, availability: 'https://schema.org/InStock', url: l.url, seller: { '@type': 'Organization', name: storeName(l.store) } })),
+  }];
+  const liveStores = new Set(live.map((l) => l.store)).size;
+  page(`/p/${p.slug}/`, layout({
+    title: liveStores > 1
+      ? `${p.title}: Best Price ${fmt(best.price, best.currency)} (${liveStores} stores compared) | ${cfg.name}`
+      : `${p.title}: ${fmt(best.price, best.currency)} at ${storeName(best.store)} | ${cfg.name}`,
+    desc: `Compare prices for the ${p.title}. Best price today: ${fmt(best.price, best.currency)} at ${storeName(best.store)}. ${p.colors.length ? 'Colours: ' + p.colors.map(COLOR_NAME).join(', ') + '. ' : ''}Updated daily.`,
+    path: `/p/${p.slug}/`, body, jsonld, ogImage: p.image,
+    // A "compare prices" page with a single store in stock is thin content: keep it for visitors, hide it from Google.
+    noindex: liveStores < 2,
+    crumbs: [['Home', '/'], [C.plural, `/${C.slug}/`], [p.title, `/p/${p.slug}/`]],
+  }));
+}
+
+// ---------- other pages ----------
+function homePage() {
+  const deals = products.filter((p) => p.discount >= 20 && p.stores.length >= 1).sort((a, b) => score(b) - score(a)).slice(0, 8);
+  const compared = [...products].filter((p) => p.stores.length >= 3).sort((a, b) => score(b) - score(a)).slice(0, 8);
+  const totalPrices = products.reduce((n, p) => n + p.listings.length, 0);
+  // real spread between the cheapest and the dearest in-stock offer of the same product
+  const spreads = products.filter((p) => p.stores.length > 1 && p.maxUsd > p.minUsd).map((p) => 1 - p.minUsd / p.maxUsd).sort((a, b) => a - b);
+  const upTo = spreads.length ? Math.floor((spreads[Math.floor(spreads.length * 0.9)] * 100) / 5) * 5 : 0;
+  const catTiles = Object.entries(CATEGORIES).map(([cat, C]) => {
+    const it = byCat[cat];
+    if (!it.length) return '';
+    const st = statsFor(it);
+    return `<a class="cat-tile" href="${u('/' + C.slug + '/')}">${photo(CAT_TILE[cat], { w: 800, hgt: 1000, sizes: '(max-width: 640px) 50vw, 20vw' })}<span class="tile-shade"></span><span class="tile-text"><strong>${h(C.plural)}</strong><span>${it.length} products · from ${priceUsd(st.min)}</span></span></a>`;
+  }).join('');
+  const popular = ['/gis/white/', '/gis/ibjjf-approved/', '/gis/lightweight/', '/gis/under-100/', '/gis/women/', '/gis/kids/', '/gis/size-a2/', '/rash-guards/long-sleeve/', '/rash-guards/ranked/', '/shorts/hybrid/', '/spats/women/', '/belts/kids/'].filter((p) => collectionPaths.has(p));
+  const colByPath = new Map(allCollections.map((c) => [c.path, c]));
+  const topBrands = Object.entries(products.reduce((m, p) => ((m[p.brand] = (m[p.brand] || 0) + 1), m), {})).sort((a, b) => b[1] - a[1]).slice(0, 18).map(([b]) => b);
+  const marqueeRow = (hidden) => `<div class="marquee-row"${hidden ? ' aria-hidden="true"' : ''}>${topBrands.map((b) => `<a href="${u('/brands/' + slugify(b) + '/')}"${hidden ? ' tabindex="-1"' : ''}>${h(b)}</a>`).join('<span class="dot">●</span>')}<span class="dot">●</span></div>`;
+  const giStats = statsFor(byCat.gi);
+  const nogi = [...byCat.rashguard, ...byCat.shorts, ...byCat.spats];
+  const nogiStats = statsFor(nogi);
+  const stat = (n, label) => `<div><strong data-count="${n}">${n.toLocaleString('en-US')}</strong><span>${label}</span></div>`;
+  const body = `<section class="hero bleed">
+<div class="hero-media" aria-hidden="true">${HERO_SLIDES.map((ph, i) => photo(ph, { w: 2400, hgt: 1600, cls: 'hero-slide', eager: i === 0 })).join('')}</div>
+<div class="hero-shade"></div>
+<div class="wrap hero-inner">
+<span class="eyebrow">Prices checked every day · ${storeCount} stores · ${brandList.length} brands</span>
+<h1>Same gi. Different store.<br><span class="hl">Up to ${upTo}% cheaper.</span></h1>
+<p class="hero-lead">We compare ${totalPrices.toLocaleString('en-US')} prices on BJJ gis, rash guards, grappling shorts and spats so you never pay full price for your gear.</p>
+<div class="hero-cta"><a class="btn big" href="${u('/gis/')}">Compare gis</a><a class="btn big light" href="${u('/rash-guards/')}">Compare no-gi gear</a></div>
+<div class="hero-stats">${stat(products.length, 'products')}${stat(totalPrices, 'prices checked')}${stat(storeCount, 'stores')}${stat(brandList.length, 'brands')}</div>
+</div>
+<div class="hero-belt" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+</section>
+<section class="marquee bleed" aria-label="Brands we compare"><div class="marquee-track">${marqueeRow(false)}${marqueeRow(true)}</div></section>
+<section class="split">
+<a class="split-tile reveal" href="${u('/gis/')}">${photo(PH.blueWhite, { w: 1200, hgt: 760, sizes: '(max-width: 800px) 100vw, 50vw' })}<span class="tile-shade"></span><span class="tile-text"><span class="eyebrow">Gi</span><strong>Kimonos for training and competition</strong><span>${byCat.gi.length} gis compared, from ${priceUsd(giStats.min)}</span><span class="tile-cta">Find your gi →</span></span></a>
+<a class="split-tile reveal" href="${u('/rash-guards/')}">${photo(PH.nogiCrowd, { w: 1200, hgt: 760, sizes: '(max-width: 800px) 100vw, 50vw' })}<span class="tile-shade"></span><span class="tile-text"><span class="eyebrow">No-Gi</span><strong>Rash guards, shorts and spats</strong><span>${nogi.length.toLocaleString('en-US')} products compared, from ${priceUsd(nogiStats.min)}</span><span class="tile-cta">Gear up →</span></span></a>
+</section>
+<h2>Shop by category</h2><div class="cat-tiles">${catTiles}</div>
+<section class="how"><div class="how-step reveal"><span class="how-n">1</span><strong>We check ${storeCount} stores every day</strong><span>Brand stores and retailers from the US, UK, Europe, Canada, Australia and New Zealand.</span></div>
+<div class="how-step reveal"><span class="how-n">2</span><strong>We match the same product</strong><span>The same gi sold by several stores is grouped, so every offer sits side by side.</span></div>
+<div class="how-step reveal"><span class="how-n">3</span><strong>You pick the best deal</strong><span>The cheapest in-stock offer always comes first, with the sizes each store has left.</span></div></section>
+<h2>Popular comparisons</h2><div class="chips">${popular.map((p) => `<a class="chip" href="${u(p)}">${h(colByPath.get(p).h1)}</a>`).join('')}</div>
+${deals.length ? `<h2>Today's best deals <a class="more" href="${u('/deals/')}">All deals →</a></h2>${grid(deals)}` : ''}
+${compared.length ? `<h2>Most compared</h2>${grid(compared)}` : ''}
+<h2>Buying guides</h2><div class="guides">${GUIDES.map(guideCard).join('')}</div>`;
+  page('/', layout({
+    title: `${cfg.name}: Compare BJJ Gi, Rash Guard & No-Gi Prices (${storeCount} Stores)`,
+    desc: `Compare prices on ${products.length.toLocaleString('en-US')} BJJ gis, rash guards, grappling shorts, spats and belts from ${storeCount} stores. Updated daily.`,
+    path: '/', body,
+    jsonld: [{ '@context': 'https://schema.org', '@type': 'WebSite', name: cfg.name, url: abs('/') }],
+  }));
+}
+
+function dealsPage() {
+  const items = products.filter((p) => p.discount >= 15).sort((a, b) => b.discount - a.discount || score(b) - score(a));
+  const sections = Object.entries(CATEGORIES).map(([cat, C]) => {
+    const it = items.filter((p) => p.cat === cat).slice(0, 12);
+    return it.length ? `<h2>${h(C.plural)} on sale <a class="more" href="${u('/' + C.slug + '/on-sale/')}">See all →</a></h2>${grid(it)}` : '';
+  }).join('');
+  page('/deals/', layout({
+    title: `BJJ Gear Deals Today: ${items.length} Discounts on Gis & No-Gi Gear | ${cfg.name}`,
+    desc: `${items.length} BJJ gis, rash guards, shorts and spats currently discounted by 15% or more. Checked ${UPDATED_HUMAN}.`,
+    path: '/deals/', crumbs: [['Home', '/'], ['Deals', '/deals/']],
+    crumbsInBanner: true,
+    body: `${banner(PH.darkRoll, `<h1>BJJ gear deals today</h1><p class="banner-lead">${items.length} products discounted by at least 15% at one or more stores, checked ${UPDATED_HUMAN}.</p>`, [['Home', '/'], ['Deals', '/deals/']])}${sections}`,
+  }));
+}
+
+function brandsPages() {
+  const rows = brandList.map((b) => {
+    const it = products.filter((p) => p.brand === b);
+    return `<a class="brand-row" href="${u('/brands/' + slugify(b) + '/')}"><strong>${h(b)}</strong><span class="small">${it.length} products · from ${priceUsd(Math.min(...it.map((p) => p.minUsd)))}</span></a>`;
+  }).join('');
+  page('/brands/', layout({ title: `BJJ Brands: Compare ${brandList.length} Gi & No-Gi Brands | ${cfg.name}`, desc: `Every BJJ and grappling brand we track, with product counts and lowest prices.`, path: '/brands/', crumbs: [['Home', '/'], ['Brands', '/brands/']], body: `<h1>Brands</h1><div class="brand-list">${rows}</div>` }));
+  for (const b of brandList) {
+    const it = products.filter((p) => p.brand === b).sort((a, c) => score(c) - score(a));
+    const cols = allCollections.filter((c) => c.brand === b);
+    const sections = Object.entries(CATEGORIES).map(([cat, C]) => {
+      const x = it.filter((p) => p.cat === cat);
+      return x.length ? `<h2>${h(b)} ${h(C.plural)} (${x.length})</h2>${grid(x.slice(0, 24))}${x.length > 24 ? `<p><a href="${u('/' + C.slug + '/' + slugify(b) + '/')}">See all ${x.length} →</a></p>` : ''}` : '';
+    }).join('');
+    const st = statsFor(it);
+    page(`/brands/${slugify(b)}/`, layout({
+      title: `${b} Prices: Compare ${it.length} Products | ${cfg.name}`,
+      desc: `Compare prices for ${it.length} ${b} products across ${st.stores} stores, from ${fmt(st.min)}. Updated daily.`,
+      path: `/brands/${slugify(b)}/`, crumbs: [['Home', '/'], ['Brands', '/brands/'], [b, `/brands/${slugify(b)}/`]],
+      noindex: it.length < cfg.minCollectionSize,
+      body: `<h1>${h(b)}</h1><p class="lead">${it.length} ${h(b)} products tracked across ${plural(st.stores, 'store')}, from ${priceUsd(st.min)}.</p>${cols.length ? `<div class="chips">${cols.map((c) => `<a class="chip" href="${u(c.path)}">${h(c.h1)}</a>`).join('')}</div>` : ''}${sections}`,
+    }));
+  }
+}
+
+function guidePages() {
+  const link = (p, text) => (collectionPaths.has(p) || !/^\/(gis|rash-guards|shorts|spats|belts)\/.+/.test(p) ? `<a href="${u(p)}">${h(text)}</a>` : h(text));
+  for (const g of GUIDES) {
+    page(`/guides/${g.slug}/`, layout({
+      title: `${g.title} | ${cfg.name}`, desc: g.desc, path: `/guides/${g.slug}/`,
+      crumbs: [['Home', '/'], ['Guides', '/guides/'], [g.h1, `/guides/${g.slug}/`]],
+      crumbsInBanner: true,
+      body: `${banner(GUIDE_PHOTO[g.slug] || PH.studio, `<h1>${h(g.h1)}</h1>`, [['Home', '/'], ['Guides', '/guides/'], [g.h1, `/guides/${g.slug}/`]])}<article class="prose">${g.body({ link })}</article>`,
+      jsonld: [{ '@context': 'https://schema.org', '@type': 'Article', headline: g.title, dateModified: UPDATED, author: { '@type': 'Organization', name: cfg.name } }],
+    }));
+  }
+  page('/guides/', layout({ title: `BJJ Buying Guides | ${cfg.name}`, desc: 'Gi size chart, how to choose a BJJ gi and what to wear for no-gi.', path: '/guides/', crumbs: [['Home', '/'], ['Guides', '/guides/']], crumbsInBanner: true, body: `${banner(PH.giClass, '<h1>Buying guides</h1><p class="banner-lead">Sizing, fabrics, competition rules and what to wear for no-gi.</p>', [['Home', '/'], ['Guides', '/guides/']])}<div class="guides">${GUIDES.map(guideCard).join('')}</div>` }));
+}
+
+function infoPages() {
+  const rows = catalog.stores.filter((s) => s.listings > 0).map((s) => `<tr><td><a href="https://${h(s.domain)}" target="_blank" rel="nofollow noopener">${h(s.name)}</a></td><td>${h(s.country)}</td><td>${h(s.currency)}</td><td>${products.filter((p) => p.stores.includes(s.id)).length}</td><td>${s.fetchedAt ? s.fetchedAt.slice(0, 10) : '—'}</td></tr>`).join('');
+  page('/stores/', layout({ title: `Stores We Track | ${cfg.name}`, desc: `The ${storeCount} BJJ stores whose prices we check every day.`, path: '/stores/', crumbs: [['Home', '/'], ['Stores', '/stores/']], body: `<h1>Stores we track</h1><p class="lead">We read each store's public product catalogue every day and keep the price, stock and sizes of every BJJ gi, rash guard, pair of shorts, spats and belt.</p><div class="table-wrap"><table class="cmp"><thead><tr><th>Store</th><th>Country</th><th>Currency</th><th>Products</th><th>Last checked</th></tr></thead><tbody>${rows}</tbody></table></div>` }));
+  page('/about/', layout({
+    title: `How We Compare Prices | ${cfg.name}`, desc: 'How prices are collected, matched and ranked, and how this site is funded.', path: '/about/', crumbs: [['Home', '/'], ['How we compare', '/about/']],
+    body: `<article class="prose"><h1>How we compare prices</h1>
+<h2>Where the prices come from</h2><p>Every day we read the public product catalogue of ${storeCount} BJJ brands and retailers. For each product we keep the current price, the regular price when it is on sale, which sizes are in stock, and the colours.</p>
+<h2>How products are matched</h2><p>The same gi is often sold by the brand and by several retailers under slightly different names. We match listings by brand, model, category and cut (men's, women's, kids) so you can see every offer side by side.</p>
+<h2>How offers are ranked</h2><p>The cheapest in-stock offer always comes first. Prices in other currencies are converted with the European Central Bank reference rate of the day (${h(catalog.ratesDate || UPDATED)}). Shipping costs and import taxes are not included, so check the final price on the store's checkout page.</p>
+<h2>How we make money</h2><p>Some links are affiliate links: if you buy after clicking, the store may pay us a commission at no extra cost to you. This never changes the order of offers or which product is shown as cheapest.</p></article>`,
+  }));
+}
+
+function seoFiles(urls) {
+  write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((p) => `<url><loc>${abs(p)}</loc><lastmod>${UPDATED}</lastmod></url>`).join('\n')}\n</urlset>\n`);
+  write('robots.txt', `User-agent: *\nAllow: /\n\nSitemap: ${abs('/sitemap.xml')}\n`);
+  const cats = Object.entries(CATEGORIES).map(([cat, C]) => `- [${C.plural}](${abs('/' + C.slug + '/')}): ${byCat[cat].length} products compared`).join('\n');
+  const cols = allCollections.filter((c) => !c.brand).slice(0, 80).map((c) => `- [${c.h1}](${abs(c.path)}): ${c.items.length} products, from $${Math.min(...c.items.map((p) => p.minUsd))}`).join('\n');
+  write('llms.txt', `# ${cfg.name}\n\n> ${cfg.tagline}. Daily price comparison of Brazilian jiu-jitsu (BJJ) gis, rash guards, grappling shorts, spats and belts from ${storeCount} online stores. Last update: ${UPDATED}.\n\n## Categories\n${cats}\n\n## Guides\n${GUIDES.map((g) => `- [${g.h1}](${abs('/guides/' + g.slug + '/')}): ${g.desc}`).join('\n')}\n\n## Popular comparisons\n${cols}\n`);
+}
+
+// ---------- assets ----------
+function copyAssets() {
+  for (const f of fs.readdirSync(path.join(root, 'src'))) write(`assets/${f}`, fs.readFileSync(path.join(root, 'src', f)));
+}
+
+// ---------- run ----------
+const t0 = Date.now();
+copyAssets();
+homePage();
+for (const cat of Object.keys(CATEGORIES)) categoryPage(cat);
+for (const c of allCollections) collectionPage(c);
+for (const p of products) productPage(p);
+dealsPage();
+brandsPages();
+guidePages();
+infoPages();
+write('data/search.json', JSON.stringify(products.map((p) => [p.title, p.slug, p.minUsd])));
+const pageUrls = [...written].filter((f) => f.endsWith('index.html')).map((f) => ('/' + f.replace(/index\.html$/, '')).replace(/^\/+/, '/'));
+const urls = pageUrls.filter((p) => !noindexPaths.has(p));
+seoFiles(urls);
+
+// remove pages left over from the previous build (products that are no longer sold)
+const manifestFile = path.join(OUT, '.build-manifest.json');
+let removed = 0;
+if (fs.existsSync(manifestFile)) {
+  for (const rel of JSON.parse(fs.readFileSync(manifestFile, 'utf8'))) {
+    if (!written.has(rel) && /\.(html|json|xml|txt|css|js)$/.test(rel)) {
+      const f = path.join(OUT, rel);
+      if (f.startsWith(OUT + path.sep) && fs.existsSync(f)) {
+        fs.unlinkSync(f);
+        removed++;
+        const dir = path.dirname(f);
+        if (dir !== OUT && fs.readdirSync(dir).length === 0) fs.rmdirSync(dir);
+      }
+    }
+  }
+}
+fs.writeFileSync(manifestFile, JSON.stringify([...written]));
+console.log(`Built ${pageUrls.length} pages, ${urls.length} indexable (${products.length} products, ${allCollections.length} comparison pages) in ${((Date.now() - t0) / 1000).toFixed(1)}s${removed ? `, removed ${removed} stale files` : ''} -> dist/`);

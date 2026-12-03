@@ -1,0 +1,254 @@
+(function () {
+  'use strict';
+  var GS = window.GS || { base: '', rates: { USD: 1 } };
+  var RATES = GS.rates || { USD: 1 };
+
+  // ---------- storage (may be blocked) ----------
+  function getPref(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function setPref(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } }
+
+  // ---------- currency ----------
+  function guessCurrency() {
+    var l = (navigator.language || 'en-US').toLowerCase();
+    if (l === 'en-gb') return 'GBP';
+    if (l === 'en-au') return 'AUD';
+    if (l === 'en-ca' || l === 'fr-ca') return 'CAD';
+    if (/^(fr|de|es|it|nl|pt-pt|fi|el|sk|sl|et|lv|lt|ga|mt)/.test(l) || l === 'en-ie') return 'EUR';
+    return 'USD';
+  }
+  var cur = getPref('cur') || guessCurrency();
+  if (!RATES[cur]) cur = 'USD';
+  var nfCache = {};
+  function fmt(v, c) {
+    var whole = Math.abs(v - Math.round(v)) < 0.005;
+    var key = c + (whole ? 0 : 2);
+    if (!nfCache[key]) nfCache[key] = new Intl.NumberFormat('en-US', { style: 'currency', currency: c, minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 });
+    return nfCache[key].format(v);
+  }
+  function convert(amount, from, to) { return amount / (RATES[from] || 1) * (RATES[to] || 1); }
+  function usd(v) { return fmt(Math.round(convert(v, 'USD', cur) * 100) / 100, cur); }
+  function applyCurrency(scope) {
+    var els = (scope || document).querySelectorAll('[data-usd]');
+    for (var i = 0; i < els.length; i++) els[i].textContent = usd(Number(els[i].getAttribute('data-usd')));
+    var approx = (scope || document).querySelectorAll('.approx');
+    for (var j = 0; j < approx.length; j++) {
+      var row = approx[j].closest('td, .best-price');
+      var nat = row && row.querySelector('[data-cur]');
+      approx[j].hidden = !!(nat && nat.getAttribute('data-cur') === cur);
+    }
+  }
+  var sel = document.getElementById('cur');
+  if (sel) {
+    sel.value = cur;
+    sel.addEventListener('change', function () { cur = sel.value; setPref('cur', cur); applyCurrency(); });
+  }
+  applyCurrency();
+
+  // ---------- search ----------
+  var q = document.getElementById('q');
+  var qres = document.getElementById('q-res');
+  var index = null, loading = false, active = -1;
+  function norm(s) { return s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
+  function loadIndex(cb) {
+    if (index) return cb();
+    if (loading) return;
+    loading = true;
+    fetch(GS.base + '/data/search.json').then(function (r) { return r.json(); }).then(function (d) {
+      index = d.map(function (x) { return { t: x[0], s: x[1], p: x[2], n: norm(x[0]) }; });
+      cb();
+    }).catch(function () { loading = false; });
+  }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function runSearch() {
+    var terms = norm(q.value.trim()).split(/\s+/).filter(Boolean);
+    if (!terms.length) { qres.hidden = true; return; }
+    var hits = [];
+    for (var i = 0; i < index.length && hits.length < 12; i++) {
+      var it = index[i], ok = true;
+      for (var j = 0; j < terms.length; j++) if (it.n.indexOf(terms[j]) < 0) { ok = false; break; }
+      if (ok) hits.push(it);
+    }
+    active = -1;
+    qres.innerHTML = hits.length ? hits.map(function (h) {
+      return '<a href="' + GS.base + '/p/' + h.s + '/"><span>' + esc(h.t) + '</span><span class="q-price">' + usd(h.p) + '</span></a>';
+    }).join('') : '<a>No product found</a>';
+    qres.hidden = false;
+  }
+  if (q && qres) {
+    q.addEventListener('focus', function () { loadIndex(function () {}); });
+    q.addEventListener('input', function () { loadIndex(runSearch); });
+    q.addEventListener('keydown', function (e) {
+      var links = qres.querySelectorAll('a[href]');
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        active = Math.max(0, Math.min(links.length - 1, active + (e.key === 'ArrowDown' ? 1 : -1)));
+        for (var i = 0; i < links.length; i++) links[i].classList.toggle('on', i === active);
+      } else if (e.key === 'Enter' && links.length) {
+        location.href = links[Math.max(0, active)].href;
+      } else if (e.key === 'Escape') { qres.hidden = true; }
+    });
+    document.addEventListener('click', function (e) { if (!e.target.closest('.search')) qres.hidden = true; });
+  }
+
+  // ---------- scroll reveal and animated counters ----------
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function countUp(el) {
+    var target = Number(el.getAttribute('data-count'));
+    var start = null, dur = 1400;
+    function step(ts) {
+      if (start === null) start = ts;
+      var t = Math.min(1, (ts - start) / dur);
+      var eased = 1 - Math.pow(1 - t, 3);
+      el.textContent = Math.round(target * eased).toLocaleString('en-US');
+      if (t < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+  if (!reduceMotion && 'IntersectionObserver' in window) {
+    var counters = document.querySelectorAll('[data-count]');
+    for (var ci = 0; ci < counters.length; ci++) { counters[ci].textContent = '0'; countUp(counters[ci]); }
+    var targets = document.querySelectorAll('.reveal, main .card, .cat-tile, .guide-card, .pick, main h2, .chips, .table-wrap, .faq');
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (!e.isIntersecting) return;
+        var t = e.target;
+        t.classList.add('in');
+        io.unobserve(t);
+        setTimeout(function () { t.classList.remove('reveal-ready', 'in'); t.style.transitionDelay = ''; }, 1100);
+      });
+    }, { rootMargin: '0px 0px -40px 0px' });
+    var vh = window.innerHeight;
+    for (var ri = 0; ri < targets.length; ri++) {
+      var el = targets[ri];
+      if (el.getBoundingClientRect().top < vh) continue; // already on screen: never hide it
+      var siblings = el.parentNode ? Array.prototype.indexOf.call(el.parentNode.children, el) : 0;
+      el.style.transitionDelay = (siblings % 5) * 70 + 'ms';
+      el.classList.add('reveal-ready');
+      io.observe(el);
+    }
+  }
+
+  // ---------- category browsing ----------
+  var browse = document.getElementById('browse');
+  if (!browse) return;
+  var grid = document.getElementById('grid');
+  var countEl = document.getElementById('count');
+  var more = document.getElementById('more');
+  var sortSel = document.getElementById('sort');
+  var form = document.getElementById('filters');
+  var range = form.querySelector('input[name=pmax]');
+  var rangeOut = document.getElementById('pmax-out');
+  var MAX = Number(browse.getAttribute('data-max'));
+  var data = null, shown = 48, list = [];
+  var COLORS = { white: '#f7f7f4', unbleached: '#e6d9bd', blue: '#2f6fd6', navy: '#1f2a52', black: '#141414', grey: '#8a8d91', green: '#3f7d4a', red: '#c23b3b', pink: '#e58bb0', purple: '#7b4bb7', yellow: '#e6c229', orange: '#e8892b', brown: '#7a4f2a', camo: 'linear-gradient(135deg,#556b2f 0 33%,#8b7d5a 33% 66%,#3b3a2a 66%)' };
+
+  form.querySelector('.filters-toggle').addEventListener('click', function () {
+    var open = form.classList.toggle('open');
+    this.setAttribute('aria-expanded', String(open));
+  });
+
+  function card(p) {
+    return '<a class="card" href="' + GS.base + '/p/' + p.s + '/"><div class="card-img">' +
+      (p.i ? '<img src="' + esc(p.i) + '" alt="' + esc(p.b + ' ' + p.t) + '" loading="lazy" decoding="async" width="400" height="400">' : '') +
+      (p.d >= 5 ? '<span class="badge sale">−' + p.d + '%</span>' : '') +
+      (p.n > 1 ? '<span class="badge multi">' + p.n + ' stores</span>' : '') +
+      '</div><div class="card-body"><div class="card-brand">' + esc(p.b) + '</div><div class="card-title">' + esc(p.t) + '</div>' +
+      '<div class="card-colors">' + p.c.slice(0, 6).map(function (c) { return '<span class="sw" style="background:' + COLORS[c] + '" title="' + c + '"></span>'; }).join('') + '</div>' +
+      '<div class="card-price"><span class="from">from</span> <span class="pr" data-usd="' + p.p + '">' + usd(p.p) + '</span>' +
+      (p.cp > 0 ? ' <s>' + fmt(p.cp, p.cc) + '</s>' : '') + '</div><div class="card-store">at ' + esc(p.st) + '</div></div></a>';
+  }
+
+  function readFilters() {
+    var f = { pmax: Number(range.value), sale: false, multi: false, sets: {} };
+    var boxes = form.querySelectorAll('input[type=checkbox]');
+    for (var i = 0; i < boxes.length; i++) {
+      var b = boxes[i];
+      if (!b.checked) continue;
+      if (b.name === 'sale') f.sale = true;
+      else if (b.name === 'multi') f.multi = true;
+      else (f.sets[b.name] = f.sets[b.name] || []).push(b.value);
+    }
+    return f;
+  }
+  function match(p, f) {
+    if (p.p > f.pmax && f.pmax < MAX) return false;
+    if (f.sale && p.d < 5) return false;
+    if (f.multi && p.n < 2) return false;
+    var s = f.sets;
+    if (s.a && s.a.indexOf(p.a) < 0) return false;
+    if (s.b && s.b.indexOf(p.b) < 0) return false;
+    if (s.z && !s.z.some(function (z) { return p.z.indexOf(z) >= 0; })) return false;
+    if (s.c && !s.c.some(function (c) { return p.c.indexOf(c) >= 0; })) return false;
+    if (s.w && s.w.indexOf(p.w) < 0) return false;
+    if (s.v && s.v.indexOf(p.v) < 0) return false;
+    if (s.y && s.y.indexOf(p.y) < 0) return false;
+    if (s.x) { if (s.x.indexOf('l') >= 0 && !p.l) return false; if (s.x.indexOf('f') >= 0 && !p.f) return false; }
+    return true;
+  }
+  var SORTS = {
+    pop: function (a, b) { return b.sc - a.sc; },
+    asc: function (a, b) { return a.p - b.p; },
+    desc: function (a, b) { return b.p - a.p; },
+    disc: function (a, b) { return b.d - a.d || b.sc - a.sc; },
+  };
+  function render() {
+    grid.innerHTML = list.slice(0, shown).map(card).join('');
+    countEl.textContent = list.length + (list.length === 1 ? ' product' : ' products');
+    more.hidden = list.length <= shown;
+  }
+  function update(keepShown) {
+    if (!data) return;
+    var f = readFilters();
+    rangeOut.textContent = f.pmax >= MAX ? 'Any' : usd(f.pmax);
+    list = data.filter(function (p) { return match(p, f); }).sort(SORTS[sortSel.value] || SORTS.pop);
+    if (!keepShown) shown = 48;
+    render();
+    syncUrl(f);
+  }
+  function syncUrl(f) {
+    var params = new URLSearchParams();
+    Object.keys(f.sets).forEach(function (k) { params.set(k, f.sets[k].join(',')); });
+    if (f.sale) params.set('sale', '1');
+    if (f.multi) params.set('multi', '1');
+    if (f.pmax < MAX) params.set('pmax', String(f.pmax));
+    if (sortSel.value !== 'pop') params.set('sort', sortSel.value);
+    var qs = params.toString();
+    history.replaceState(null, '', location.pathname + (qs ? '?' + qs : ''));
+  }
+  function restoreUrl() {
+    var params = new URLSearchParams(location.search);
+    var any = false;
+    params.forEach(function (val, key) {
+      if (key === 'pmax') { range.value = val; any = true; return; }
+      if (key === 'sort') { sortSel.value = val; any = true; return; }
+      val.split(',').forEach(function (v) {
+        var box = form.querySelector('input[name="' + key + '"][value="' + CSS.escape(v) + '"]');
+        if (box) { box.checked = true; any = true; }
+      });
+    });
+    return any;
+  }
+
+  var hadParams = restoreUrl();
+  fetch(browse.getAttribute('data-src')).then(function (r) { return r.json(); }).then(function (d) {
+    data = d;
+    if (hadParams) update(); else { list = data.slice().sort(SORTS.pop); }
+    rangeOut.textContent = Number(range.value) >= MAX ? 'Any' : usd(Number(range.value));
+  });
+  form.addEventListener('change', function () { update(); });
+  range.addEventListener('input', function () { update(); });
+  sortSel.addEventListener('change', function () { update(); });
+  more.addEventListener('click', function () {
+    if (!data) return;
+    if (!list.length) list = data.slice().sort(SORTS[sortSel.value] || SORTS.pop);
+    shown += 48;
+    render();
+  });
+  document.getElementById('reset').addEventListener('click', function () {
+    var boxes = form.querySelectorAll('input[type=checkbox]');
+    for (var i = 0; i < boxes.length; i++) boxes[i].checked = false;
+    range.value = MAX;
+    sortSel.value = 'pop';
+    update();
+  });
+})();

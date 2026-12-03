@@ -1,0 +1,11 @@
+{
+  "name": "comparateur-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prices": "node scripts/fetch-prices.mjs",
+    "build": "node scripts/build.mjs",
+    "update": "node scripts/fetch-prices.mjs && node scripts/build.mjs",
+    "serve": "node scripts/serve.mjs"
+  }
+}
