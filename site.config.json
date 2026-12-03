@@ -3,5 +3,6 @@
   "tagline": "Compare BJJ gi & no-gi gear prices across 70+ stores",
   "baseUrl": "https://grapplescout.com",
   "basePath": "",
-  "minCollectionSize": 6
+  "minCollectionSize": 6,
+  "indexNowKey": "e968e45a983dec21309158346fe508ab"
 }

@@ -166,6 +166,7 @@ function looseColors(phrase) {
 }
 
 // ---------- classification ----------
+const FOREIGN_ACCESSORY = /\b(n[øo]kkelring\w*|breloczek|portachiavi|llavero|porte[- ]?cles?|schlusselanhanger|distintivo|patcher|naszywk\w*|papera|budo editions|copri|bolsa|borsa|veske|tasche|mini (kimono|judogi))\b/;
 // "with a white belt" in the store languages: a belt that comes with a gi, not a belt for sale.
 const BELT_BUNDLE = /(\bwith|\bw\/|\+|\bincl\.?|\binkl\.?|\bincluding|\bmed|\bcon|\bavec|\bmit|\bz|\bwithout|\bsans|\bsin|\buten)\s+(\S+\s+){0,3}(belts?|ceintures?|cintur[oó]n|belte|g[uü]rtel|pas)\b.*$|\b(belts?|ceintures?|cintur[oó]n|belte|g[uü]rtel)\s+(\S+\s+){0,2}(incluid[oa]|included|inclus[e]?|offerte?|gratuite?|inklusive|inkl\.?)(?=\s|$|\W).*$|(\bz\s+)?(\S+\s+)?\bpas(em)?\s+w\s+komplecie\b.*$/i;
 const SKIP_TITLE = /\b(camp|immersion|seminar|wholesale|mystery|gift ?card|bundle|starter|kit|pack|patch(es)?|sticker|book|dvd|poster|key ?chain|magnet|startpakke|deposit|custom(izable|ised|ized)?|sample|test product|insurance|shipping protection|route package)\b/i;
@@ -179,7 +180,9 @@ function classify(store, raw) {
   const noSleeve = `${tl.replace(/short[- ]?sleeves?|short fit|long fit|manches courtes/g, ' ')} | ${ty}`;
   if (SKIP_TITLE.test(title) || /bundle|gift|wholesale|team gear|parent|service|digital|dvd|book|on demand|magazine/.test(ty)) return null;
   if (/\b(gloves?|gants|mitts?|pads?|shin ?guards?|mouth ?guards?|groin ?guards?|head ?guards?|headgear|wraps?|bandages?|protege|casque)\b/.test(both)) return null;
-  if (/\b(judo|karate|taekwondo|kung ?fu|aikido|ninja|kendo|hapkido|sambo|krav|ijf|wkf)\b/.test(both)) return null;
+  // accessories in the store languages (key rings, badges, patches, bags, books, toys) that mention a gi
+  if (FOREIGN_ACCESSORY.test(tl)) return null;
+  if (/\b(judo|karate|taekwondo|kung ?fu|aikido|ninja|kendo|hapkido|sambo|krav|ijf|wkf|yoseikan)\b/.test(both)) return null;
 
   const rashTitle = /rash ?guards?|rashguards?|rashie/.test(tl);
   const rashType = /rash ?guards?|rashguards?|compression (t-?shirts?|tops?|tshirts?)|t-shirts? de compression/.test(ty) || /compression (t-?shirts?|tops?)|haut de compression/.test(tl);
@@ -213,7 +216,7 @@ function classify(store, raw) {
     // traditional (Japanese) ju-jitsu uniforms, e.g. adidas J350JJ / J690JJ, are not BJJ gis
     if (/\bj\d{3}jj\b|ju[- ]?jitsu tradi|traditional ju[- ]?jitsu/.test(tl)) return null;
     if (NOT_APPAREL.test(title)) return null;
-    if (/\b(pants?|trousers?|pantalon|jacket only|top only|only|material|fabric|drawstring|lapel|skirt)\b/.test(tl)) return null;
+    if (/\b(pants?|trousers?|pantalon|spodnie|jacket only|top only|only|material|fabric|drawstring|strings?|lapel|skirt)\b/.test(tl)) return null;
     if (!giTitle && !/(bjj|jiu.?jitsu|jjb|kimono|^gi)/.test(ty)) return null;
     return 'gi';
   }
@@ -226,7 +229,7 @@ function classify(store, raw) {
 
 function audienceOf(title, sizes) {
   const t = deaccent(title).toLowerCase().replace(/[’´`]/g, "'");
-  const kid = /\b(kids?|kid's|child(ren)?('s)?|youth|junior|juniors|toddler|boys?|girls?|enfants?|infant|baby|ninos?|ninas?|infantil|kinder|bambin[oi]|barn|dzieci\w*)\b/.test(t);
+  const kid = /\b(kids?|kid's|child(ren)?('s)?|youth|junior|juniors|toddler|newborn|boys?|girls?|enfants?|infant|baby|ninos?|ninas?|infantil|kinder|bambin[oi]|barn|dzieci\w*)\b/.test(t);
   if (kid && /\badults?\b/.test(t)) return 'men';
   if (kid) return 'kids';
   if (/\b(women|women's|womens|woman|ladies|lady|female|femme|femmes|wmns|mujer|damen|frauen|donna|dame|damsk\w*)\b/.test(t)) return 'women';
@@ -392,6 +395,9 @@ function giAttrs(raw) {
 // ---------- main ----------
 export const slugify = (s) => deaccent(String(s).toLowerCase()).replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
+// Lowest believable price per category, in USD (kids gis on clearance start around $20, kids belts around $1).
+const MIN_USD = { gi: 15, rashguard: 5, shorts: 5, spats: 5, belt: 1 };
+
 export function buildCatalog(stores, rawByStore, rates) {
   const toUSD = (amount, currency) => amount / (rates[currency] || 1);
   const groups = new Map();
@@ -454,6 +460,8 @@ export function buildCatalog(stores, rawByStore, rates) {
           sizes: [...new Set(live.map((v) => v.size).filter(Boolean))],
           image: p.images[0] || '',
         };
+        // Safety net: below these prices a "gi" or a "rash guard" is an accessory or a data error, not the real item.
+        if (listing.usd < MIN_USD[cat]) continue;
         const gkey = [brand.toLowerCase(), cat, audience, parsed.sleeve || '', parsed.key].join('|');
         if (!groups.has(gkey)) groups.set(gkey, { cat, brand, audience, sleeve: parsed.sleeve, listings: [], raws: [] });
         const g = groups.get(gkey);

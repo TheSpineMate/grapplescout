@@ -1,4 +1,5 @@
 // Builds the static website into dist/ from data/catalog.json.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,7 +26,15 @@ function write(rel, content) {
   fs.writeFileSync(f, content);
   written.add(rel.split(path.sep).join('/'));
 }
-const page = (p, html) => write(path.join(p, 'index.html'), html);
+// Fingerprint of what a page really says, for an honest <lastmod>. Left out: the build date and asset version,
+// the exchange rates, and dollar amounts converted from other currencies (they move every day with the rates).
+// Native store prices stay in (data-amt), so a real price change still counts.
+const pageHash = new Map();
+const fingerprint = (html) => crypto.createHash('sha1').update(html
+  .replace(new RegExp(VER, 'g'), '').replace(new RegExp(UPDATED, 'g'), '').replace(new RegExp(UPDATED_HUMAN, 'g'), '')
+  .replace(/<script>window\.GS=.*?<\/script>/g, '')
+  .replace(/data-usd="[^"]*"/g, '').replace(/"(low|high)Price":[\d.]+/g, '').replace(/\$[\d,]+(\.\d+)?/g, '$')).digest('hex').slice(0, 12);
+const page = (p, html) => { pageHash.set(p, fingerprint(html)); write(path.join(p, 'index.html'), html); };
 
 // ---------- helpers ----------
 const h = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -319,6 +328,7 @@ function productPage(p) {
     ['Brand', `<a href="${u('/brands/' + slugify(p.brand) + '/')}">${h(p.brand)}</a>`],
     ['Category', `<a href="${u('/' + C.slug + '/')}">${h(C.plural)}</a>`],
     ['For', { men: 'Men / unisex', women: 'Women', kids: 'Kids' }[p.audience]],
+    live.length > 1 ? ['Price range', `${priceUsd(p.minUsd)} – ${priceUsd(p.maxUsd)} (${plural(live.length, 'offer')} in stock)`] : null,
     p.attrs.gsm ? ['Fabric weight', `${p.attrs.gsm} gsm`] : null,
     p.attrs.weave ? ['Weave', COLOR_NAME(p.attrs.weave)] : null,
     p.attrs.ibjjf ? ['IBJJF', p.cat === 'gi' ? 'Described as IBJJF compliant' : 'Ranked / IBJJF'] : null,
@@ -355,7 +365,13 @@ ${sameBrand.length ? `<h2>More from ${h(p.brand)}</h2>${grid(sameBrand)}` : ''}`
   const jsonld = [{
     '@context': 'https://schema.org', '@type': 'Product', name: p.title, brand: { '@type': 'Brand', name: p.brand }, image: p.image ? [imgUrl(p.image, 800)] : undefined,
     category: C.plural,
-    offers: live.slice(0, 20).map((l) => ({ '@type': 'Offer', price: l.price, priceCurrency: l.currency, availability: 'https://schema.org/InStock', url: l.url, seller: { '@type': 'Organization', name: storeName(l.store) } })),
+    // One price range across all stores (Google's markup for comparison pages), in US dollars like the rest of the site:
+    // the stores sell in several currencies, and a list of offers in mixed currencies cannot be read as a range.
+    offers: {
+      '@type': 'AggregateOffer', priceCurrency: 'USD',
+      lowPrice: round2(Math.min(...live.map((l) => l.usd))), highPrice: round2(Math.max(...live.map((l) => l.usd))),
+      offerCount: live.length, availability: 'https://schema.org/InStock', url: abs(`/p/${p.slug}/`),
+    },
   }];
   const liveStores = new Set(live.map((l) => l.store)).size;
   page(`/p/${p.slug}/`, layout({
@@ -371,13 +387,37 @@ ${sameBrand.length ? `<h2>More from ${h(p.brand)}</h2>${grid(sameBrand)}` : ''}`
 }
 
 // ---------- other pages ----------
+// "Up to X% cheaper": the real gap for the very same item, i.e. the same colour, in stock at two or more stores.
+// Comparing a clearance colour at one store with another colour at full price elsewhere would overstate it.
+// X is the 90th percentile of those gaps, rounded down to 5%, so a handful of odd listings cannot drive it.
+function headlineSaving() {
+  const spreads = [];
+  for (const p of products) {
+    const byColour = new Map();
+    for (const l of p.listings) {
+      if (!l.inStock || !l.colors.length) continue;
+      const k = [...l.colors].sort().join('/');
+      const best = byColour.get(k) || new Map();
+      best.set(l.store, Math.min(best.get(l.store) ?? Infinity, l.usd));
+      byColour.set(k, best);
+    }
+    let gap = 0;
+    for (const perStore of byColour.values()) {
+      if (perStore.size < 2) continue;
+      const v = [...perStore.values()];
+      gap = Math.max(gap, 1 - Math.min(...v) / Math.max(...v));
+    }
+    if (gap > 0) spreads.push(gap);
+  }
+  spreads.sort((a, b) => a - b);
+  return spreads.length ? Math.floor((spreads[Math.floor(spreads.length * 0.9)] * 100) / 5) * 5 : 0;
+}
+
 function homePage() {
   const deals = products.filter((p) => p.discount >= 20 && p.stores.length >= 1).sort((a, b) => score(b) - score(a)).slice(0, 8);
   const compared = [...products].filter((p) => p.stores.length >= 3).sort((a, b) => score(b) - score(a)).slice(0, 8);
   const totalPrices = products.reduce((n, p) => n + p.listings.length, 0);
-  // real spread between the cheapest and the dearest in-stock offer of the same product
-  const spreads = products.filter((p) => p.stores.length > 1 && p.maxUsd > p.minUsd).map((p) => 1 - p.minUsd / p.maxUsd).sort((a, b) => a - b);
-  const upTo = spreads.length ? Math.floor((spreads[Math.floor(spreads.length * 0.9)] * 100) / 5) * 5 : 0;
+  const upTo = headlineSaving();
   const catTiles = Object.entries(CATEGORIES).map(([cat, C]) => {
     const it = byCat[cat];
     if (!it.length) return '';
@@ -510,7 +550,25 @@ function notFoundPage() {
 
 function seoFiles(urls) {
   write('favicon.svg', FAVICON);
-  write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((p) => `<url><loc>${abs(p)}</loc><lastmod>${UPDATED}</lastmod></url>`).join('\n')}\n</urlset>\n`);
+  // Real last-modified dates: a page keeps its date until its content changes (kept in data/lastmod.json by the bot).
+  const lastmodFile = path.join(root, 'data/lastmod.json');
+  const prev = fs.existsSync(lastmodFile) ? JSON.parse(fs.readFileSync(lastmodFile, 'utf8')) : {};
+  const next = {};
+  const changed = [];
+  for (const p of urls) {
+    const hash = pageHash.get(p);
+    if (prev[p] && prev[p][0] === hash) next[p] = prev[p];
+    else { next[p] = [hash, UPDATED]; changed.push(p); }
+  }
+  fs.writeFileSync(lastmodFile, '{\n' + Object.entries(next).map(([k, v]) => `${JSON.stringify(k)}:${JSON.stringify(v)}`).join(',\n') + '\n}\n');
+  write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((p) => `<url><loc>${abs(p)}</loc><lastmod>${next[p][1]}</lastmod></url>`).join('\n')}\n</urlset>\n`);
+  // IndexNow (Bing, Yandex, and the AI answers that use Bing's index): the workflow sends the changed pages after deploying.
+  if (cfg.indexNowKey) {
+    write(`${cfg.indexNowKey}.txt`, cfg.indexNowKey);
+    const host = new URL(cfg.baseUrl).host;
+    fs.writeFileSync(path.join(root, 'indexnow.json'), JSON.stringify({ host, key: cfg.indexNowKey, keyLocation: abs(`/${cfg.indexNowKey}.txt`), urlList: changed.slice(0, 10000).map(abs) }));
+    console.log(`IndexNow: ${changed.length} changed indexable pages`);
+  }
   write('robots.txt', `User-agent: *\nAllow: /\n\nSitemap: ${abs('/sitemap.xml')}\n`);
   const cats = Object.entries(CATEGORIES).map(([cat, C]) => `- [${C.plural}](${abs('/' + C.slug + '/')}): ${byCat[cat].length} products compared`).join('\n');
   const cols = allCollections.filter((c) => !c.brand).slice(0, 80).map((c) => `- [${c.h1}](${abs(c.path)}): ${c.items.length} products, from $${Math.min(...c.items.map((p) => p.minUsd))}`).join('\n');

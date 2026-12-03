@@ -36,12 +36,13 @@ jobs:
         run: npm run update
         env:
           CW_CACHE_DIR: .store-cache
-      # Only the price history is kept in the repository: the catalogue is rebuilt from scratch every day.
+      # Only small data files are kept in the repository (price history, rates, store status, page dates):
+      # the catalogue is rebuilt from scratch every day.
       - name: Save price history
         run: |
           git config user.name "price-bot"
           git config user.email "price-bot@users.noreply.github.com"
-          git add data/price-history.json data/rates.json data/store-status.json
+          git add data/price-history.json data/rates.json data/store-status.json data/lastmod.json
           git diff --cached --quiet || git commit -m "Daily price update"
           # main may have moved while prices were being fetched (a push during the run)
           git pull --rebase origin main
@@ -49,6 +50,13 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+      # The pages that changed in this build, sent to IndexNow once they are online.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: indexnow
+          path: indexnow.json
+          if-no-files-found: ignore
+          retention-days: 1
   deploy:
     needs: update
     runs-on: ubuntu-latest
@@ -56,3 +64,16 @@ jobs:
       name: github-pages
     steps:
       - uses: actions/deploy-pages@v4
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: indexnow
+      # Tell Bing (and the AI answers built on its index) which pages changed. Never fails the deploy.
+      - name: Notify IndexNow
+        continue-on-error: true
+        run: |
+          [ -f indexnow.json ] || exit 0
+          if grep -q '"urlList":\[\]' indexnow.json; then echo "No changed pages"; exit 0; fi
+          code=$(curl -s -o response.txt -w "%{http_code}" -X POST -H "Content-Type: application/json; charset=utf-8" --data @indexnow.json https://api.indexnow.org/indexnow)
+          echo "IndexNow answered HTTP $code"
+          cat response.txt || true

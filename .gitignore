@@ -3,3 +3,5 @@ dist/
 .store-cache/
 # rebuilt from the stores every day by the GitHub workflow
 data/catalog.json
+# list of changed pages sent to IndexNow after each deploy
+indexnow.json
