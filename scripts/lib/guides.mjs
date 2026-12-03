@@ -1,8 +1,12 @@
+// Hand-written buying guides. `published` and `updated` are the real dates of the text (change `updated` only
+// when the text itself changes: these dates go into the Article markup, and a date that moves every day is a false signal).
 // Hand-written buying guides. `links(path)` turns a site path into a URL; collection links are only
 // rendered when that collection page exists (`has(path)`).
 export const GUIDES = [
   {
     slug: 'bjj-gi-size-chart',
+    published: '2026-12-03',
+    updated: '2026-12-03',
     title: 'BJJ Gi Size Chart: How to Pick the Right Size (A0–A6, F1–F5, Kids)',
     h1: 'BJJ gi size chart',
     desc: 'Approximate BJJ gi size chart by height and weight for men (A0–A6), women (F1–F5) and kids, plus what L, H and F mean and how much a gi shrinks.',
@@ -47,6 +51,8 @@ export const GUIDES = [
   },
   {
     slug: 'how-to-choose-a-bjj-gi',
+    published: '2026-12-03',
+    updated: '2026-12-03',
     title: 'How to Choose a BJJ Gi: Weave, Weight, IBJJF Rules and Budget',
     h1: 'How to choose a BJJ gi',
     desc: 'Everything that matters when buying a BJJ gi: fabric weave, weight in gsm, IBJJF competition rules, colours, shrinkage and what to spend.',
@@ -82,6 +88,8 @@ export const GUIDES = [
   },
   {
     slug: 'no-gi-gear-guide',
+    published: '2026-12-03',
+    updated: '2026-12-03',
     title: 'No-Gi Gear Guide: Rash Guards, Grappling Shorts and Spats',
     h1: 'No-gi gear guide',
     desc: 'What to wear for no-gi jiu-jitsu and grappling: long vs short sleeve rash guards, ranked rash guards, hybrid and vale tudo shorts, and spats.',

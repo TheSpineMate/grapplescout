@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { CATEGORIES, COLOR_ORDER, slugify } from './lib/normalize.mjs';
 import { collectionsFor } from './lib/collections.mjs';
 import { GUIDES } from './lib/guides.mjs';
+import { iconPng, iconIco } from './lib/icon.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readJson = (f) => JSON.parse(fs.readFileSync(path.join(root, f), 'utf8'));
@@ -308,7 +309,6 @@ ${top.length ? `<h2>Top ${top.length} compared</h2>${compareTable(top)}` : ''}
 <h2>FAQ</h2><div class="faq">${faq.map(([q, a]) => `<details><summary>${h(q)}</summary><p>${h(a)}</p></details>`).join('')}</div>
 ${related.length ? `<h2>Related</h2><div class="chips">${related.map((c) => `<a class="chip" href="${u(c.path)}">${h(c.h1)}</a>`).join('')}</div>` : ''}`;
   const jsonld = [
-    { '@context': 'https://schema.org', '@type': 'FAQPage', mainEntity: faq.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) },
     { '@context': 'https://schema.org', '@type': 'ItemList', name: col.h1, numberOfItems: items.length, itemListElement: items.slice(0, 30).map((p, i) => ({ '@type': 'ListItem', position: i + 1, url: abs('/p/' + p.slug + '/'), name: p.title })) },
   ];
   page(col.path, layout({
@@ -485,7 +485,11 @@ ${compared.length ? `<h2>Most compared</h2>${grid(compared)}` : ''}
     title: `${cfg.name}: Compare BJJ Gi, Rash Guard & No-Gi Prices (${storeCount} Stores)`,
     desc: `Compare prices on ${products.length.toLocaleString('en-US')} BJJ gis, rash guards, grappling shorts, spats and belts from ${storeCount} stores. Updated daily.`,
     path: '/', body,
-    jsonld: [{ '@context': 'https://schema.org', '@type': 'WebSite', name: cfg.name, url: abs('/') }],
+    jsonld: [
+      { '@context': 'https://schema.org', '@type': 'WebSite', name: cfg.name, alternateName: 'Grapple Scout', url: abs('/') },
+      // The entity behind the site, for search engines and AI answers. sameAs only once real profiles exist.
+      { '@context': 'https://schema.org', '@type': 'Organization', name: cfg.name, url: abs('/'), logo: abs('/logo.png'), description: cfg.tagline },
+    ],
   }));
 }
 
@@ -532,6 +536,7 @@ function brandsPages() {
   }
 }
 
+const humanDate = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
 function guidePages() {
   const link = (p, text) => (collectionPaths.has(p) || !/^\/(gis|rash-guards|shorts|spats|belts)\/.+/.test(p) ? `<a href="${u(p)}">${h(text)}</a>` : h(text));
   for (const g of GUIDES) {
@@ -539,8 +544,8 @@ function guidePages() {
       title: `${g.title} | ${cfg.name}`, desc: g.desc, path: `/guides/${g.slug}/`,
       crumbs: [['Home', '/'], ['Guides', '/guides/'], [g.h1, `/guides/${g.slug}/`]],
       crumbsInBanner: true,
-      body: `${banner(GUIDE_PHOTO[g.slug] || PH.studio, `<h1>${h(g.h1)}</h1>`, [['Home', '/'], ['Guides', '/guides/'], [g.h1, `/guides/${g.slug}/`]])}<article class="prose">${g.body({ link })}</article>`,
-      jsonld: [{ '@context': 'https://schema.org', '@type': 'Article', headline: g.title, dateModified: UPDATED, author: { '@type': 'Organization', name: cfg.name } }],
+      body: `${banner(GUIDE_PHOTO[g.slug] || PH.studio, `<h1>${h(g.h1)}</h1><p class="banner-lead">Updated ${humanDate(g.updated)}</p>`, [['Home', '/'], ['Guides', '/guides/'], [g.h1, `/guides/${g.slug}/`]])}<article class="prose">${g.body({ link })}</article>`,
+      jsonld: [{ '@context': 'https://schema.org', '@type': 'Article', headline: g.title, datePublished: g.published, dateModified: g.updated, author: { '@type': 'Organization', name: cfg.name } }],
     }));
   }
   page('/guides/', layout({ title: `BJJ Buying Guides | ${cfg.name}`, desc: 'Gi size chart, how to choose a BJJ gi and what to wear for no-gi.', path: '/guides/', crumbs: [['Home', '/'], ['Guides', '/guides/']], crumbsInBanner: true, body: `${banner(PH.giClass, '<h1>Buying guides</h1><p class="banner-lead">Sizing, fabrics, competition rules and what to wear for no-gi.</p>', [['Home', '/'], ['Guides', '/guides/']])}<div class="guides">${GUIDES.map(guideCard).join('')}</div>` }));
@@ -606,6 +611,8 @@ function notFoundPage() {
 
 function seoFiles(urls) {
   write('favicon.svg', FAVICON);
+  write('favicon.ico', iconIco(48)); // requested by browsers and bots even with an SVG icon (was a 404)
+  write('logo.png', iconPng(512, [255, 255, 255])); // Organization logo: a crawlable bitmap, 112×112 or more
   // Real last-modified dates: a page keeps its date until its content changes (kept in data/lastmod.json by the bot).
   const lastmodFile = path.join(root, 'data/lastmod.json');
   const prev = fs.existsSync(lastmodFile) ? JSON.parse(fs.readFileSync(lastmodFile, 'utf8')) : {};
