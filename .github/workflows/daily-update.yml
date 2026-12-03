@@ -103,7 +103,7 @@ jobs:
     env:
       # Fail when this many stores or more have a problem (failed, saved copy or 0 products, no double count).
       # One or two stores down on a given day is normal.
-      MAX_PROBLEMS: 4
+      MAX_PROBLEMS: 0
       PROBLEMS: ${{ needs.update.outputs.problems }}
       ZERO_WITHOUT_COPY: ${{ needs.update.outputs.zero_without_copy }}
       RATES_DATE: ${{ needs.update.outputs.rates_date }}
@@ -144,4 +144,6 @@ jobs:
             if [ "$age" -gt 4 ]; then err "Exchange rates are $age days old ($RATES_DATE)"
             else ok "Exchange rates of $RATES_DATE ($age day(s) old)"; fi
           fi
+          # One line readable without signing in (the summary above needs a GitHub login).
+          [ $fail = 0 ] && echo "::notice title=Daily check::All good: $PROBLEMS store(s) with a problem, site online updated $online, exchange rates of $RATES_DATE"
           exit $fail

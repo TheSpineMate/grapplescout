@@ -28,6 +28,8 @@ Products: ${hj.products.toLocaleString('en-US')} · price listings: ${hj.listing
 `;
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, md);
   else console.log(md);
+  // Annotations are public on the run page, unlike the summary.
+  console.log(`::notice title=Stores::${hj.ok} of ${hj.stores} OK, ${problems.size} with a problem. ${hj.products} products, ${hj.listings} price listings.`);
   out('problems', problems.size);
   out('zero_without_copy', hj.zeroWithoutCopy.join(' '));
   out('rates_date', hj.ratesDate || '');
