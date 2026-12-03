@@ -154,7 +154,7 @@ function layout({ title, desc, path: p, body, jsonld = [], crumbs = null, ogImag
 <script>document.documentElement.className='js'</script><link rel="preconnect" href="https://images.unsplash.com"><link rel="preconnect" href="https://cdn.shopify.com">
 <title>${h(title)}</title><meta name="description" content="${h(desc)}">${noindex ? '<meta name="robots" content="noindex,follow">' : `<link rel="canonical" href="${abs(p)}">`}
 <meta property="og:site_name" content="${h(cfg.name)}"><meta property="og:title" content="${h(title)}"><meta property="og:description" content="${h(desc)}"><meta property="og:url" content="${abs(p)}"><meta property="og:type" content="website">${ogImage ? `<meta property="og:image" content="${h(imgUrl(ogImage, 1000))}">` : ''}
-<meta name="theme-color" content="#0f1b33"><link rel="icon" href="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="2" y="12" width="28" height="8" rx="2" fill="#0f1b33"/><rect x="20" y="12" width="6" height="8" fill="#e33"/></svg>')}">
+<meta name="theme-color" content="#0f1b33"><link rel="icon" href="${u('/favicon.svg')}" type="image/svg+xml">
 <link rel="stylesheet" href="${u('/assets/style.css')}?v=${VER}">
 ${ld.map((x) => `<script type="application/ld+json">${JSON.stringify(x).replace(/</g, '\\u003c')}</script>`).join('\n')}
 <script>window.GS=${JSON.stringify({ base: BASE, rates: catalog.rates })}</script>
@@ -479,8 +479,15 @@ function guidePages() {
 }
 
 function infoPages() {
-  const rows = catalog.stores.filter((s) => s.listings > 0).map((s) => `<tr><td><a href="https://${h(s.domain)}" target="_blank" rel="nofollow noopener">${h(s.name)}</a></td><td>${h(s.country)}</td><td>${h(s.currency)}</td><td>${products.filter((p) => p.stores.includes(s.id)).length}</td><td>${s.fetchedAt ? s.fetchedAt.slice(0, 10) : '—'}</td></tr>`).join('');
-  page('/stores/', layout({ title: `Stores We Track | ${cfg.name}`, desc: `The ${storeCount} BJJ stores whose prices we check every day.`, path: '/stores/', crumbs: [['Home', '/'], ['Stores', '/stores/']], body: `<h1>Stores we track</h1><p class="lead">We read each store's public product catalogue every day and keep the price, stock and sizes of every BJJ gi, rash guard, pair of shorts, spats and belt.</p><div class="table-wrap"><table class="cmp"><thead><tr><th>Store</th><th>Country</th><th>Currency</th><th>Products</th><th>Last checked</th></tr></thead><tbody>${rows}</tbody></table></div>` }));
+  // Stores that could not be read today stay listed, with the date of their last good download, instead of vanishing.
+  const ok = (s) => s.listings > 0;
+  const rows = [...catalog.stores].sort((a, b) => Number(ok(b)) - Number(ok(a))).map((s) => {
+    const n = products.filter((p) => p.stores.includes(s.id)).length;
+    const last = s.fetchedAt || s.lastOk;
+    return `<tr${ok(s) ? '' : ' class="muted"'}><td><a href="https://${h(s.domain)}" target="_blank" rel="nofollow noopener">${h(s.name)}</a></td><td>${h(s.country)}</td><td>${h(s.currency)}</td><td>${ok(s) ? n : '0 (not available today)'}</td><td>${last ? last.slice(0, 10) : '—'}</td></tr>`;
+  }).join('');
+  const down = catalog.stores.filter((s) => !ok(s)).length;
+  page('/stores/', layout({ title: `Stores We Track | ${cfg.name}`, desc: `The ${storeCount} BJJ stores whose prices we check every day.`, path: '/stores/', crumbs: [['Home', '/'], ['Stores', '/stores/']], body: `<h1>Stores we track</h1><p class="lead">We read each store's public product catalogue every day and keep the price, stock and sizes of every BJJ gi, rash guard, pair of shorts, spats and belt.${down ? ` ${plural(down, 'store')} could not be read on the last check: ${down === 1 ? 'it is' : 'they are'} shown at the bottom with the date of the last successful check.` : ''}</p><div class="table-wrap"><table class="cmp"><thead><tr><th>Store</th><th>Country</th><th>Currency</th><th>Products</th><th>Last successful check</th></tr></thead><tbody>${rows}</tbody></table></div>` }));
   page('/about/', layout({
     title: `How We Compare Prices | ${cfg.name}`, desc: 'How prices are collected, matched and ranked, and how this site is funded.', path: '/about/', crumbs: [['Home', '/'], ['How we compare', '/about/']],
     body: `<article class="prose"><h1>How we compare prices</h1>
@@ -491,7 +498,18 @@ function infoPages() {
   }));
 }
 
+const FAVICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect x="2" y="12" width="28" height="8" rx="2" fill="#0f1b33"/><rect x="20" y="12" width="6" height="8" fill="#e33"/></svg>\n';
+// GitHub Pages serves /404.html for any unknown address: a real page with search and categories, hidden from Google.
+function notFoundPage() {
+  const cats = Object.values(CATEGORIES).map((c) => `<a class="chip" href="${u('/' + c.slug + '/')}">${h(c.plural)}</a>`).join('');
+  write('404.html', layout({
+    title: `Page not found | ${cfg.name}`, desc: 'This page does not exist or the product is no longer sold.', path: '/404.html', noindex: true,
+    body: `<article class="prose"><h1>Page not found</h1><p>This page does not exist, or the product is no longer sold by any store we track. Use the search box at the top of the page, or pick a category:</p></article><div class="chips">${cats}<a class="chip" href="${u('/deals/')}">Deals</a><a class="chip" href="${u('/brands/')}">All brands</a></div>`,
+  }));
+}
+
 function seoFiles(urls) {
+  write('favicon.svg', FAVICON);
   write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((p) => `<url><loc>${abs(p)}</loc><lastmod>${UPDATED}</lastmod></url>`).join('\n')}\n</urlset>\n`);
   write('robots.txt', `User-agent: *\nAllow: /\n\nSitemap: ${abs('/sitemap.xml')}\n`);
   const cats = Object.entries(CATEGORIES).map(([cat, C]) => `- [${C.plural}](${abs('/' + C.slug + '/')}): ${byCat[cat].length} products compared`).join('\n');
@@ -515,6 +533,7 @@ dealsPage();
 brandsPages();
 guidePages();
 infoPages();
+notFoundPage();
 write('data/search.json', JSON.stringify(products.map((p) => [p.title, p.slug, p.minUsd])));
 const pageUrls = [...written].filter((f) => f.endsWith('index.html')).map((f) => ('/' + f.replace(/index\.html$/, '')).replace(/^\/+/, '/'));
 const urls = pageUrls.filter((p) => !noindexPaths.has(p));
@@ -525,7 +544,7 @@ const manifestFile = path.join(OUT, '.build-manifest.json');
 let removed = 0;
 if (fs.existsSync(manifestFile)) {
   for (const rel of JSON.parse(fs.readFileSync(manifestFile, 'utf8'))) {
-    if (!written.has(rel) && /\.(html|json|xml|txt|css|js)$/.test(rel)) {
+    if (!written.has(rel) && /\.(html|json|xml|txt|css|js|svg)$/.test(rel)) {
       const f = path.join(OUT, rel);
       if (f.startsWith(OUT + path.sep) && fs.existsSync(f)) {
         fs.unlinkSync(f);

@@ -35,10 +35,20 @@ const rates = await getRates();
 const { date: ratesDate, ...rateTable } = rates;
 const { products, stats } = buildCatalog(stores, results, rateTable);
 
+// Last successful download of each store, kept in the repository so a store that fails for days
+// can still show when it was last read (the catalogue itself is rebuilt from scratch every day).
+const statusFile = path.join(root, 'data/store-status.json');
+const status = fs.existsSync(statusFile) ? JSON.parse(fs.readFileSync(statusFile, 'utf8')) : {};
+for (const s of stores) {
+  const at = results[s.id]?.fetchedAt;
+  if (at && (!status[s.id]?.lastOk || at > status[s.id].lastOk)) status[s.id] = { lastOk: at };
+}
+fs.writeFileSync(statusFile, JSON.stringify(status, null, 1));
+
 const catalog = {
   generatedAt: new Date().toISOString(),
   rates: rateTable, ratesDate,
-  stores: stores.map((s) => ({ ...s, listings: stats[s.id] || 0, fetchedAt: results[s.id]?.fetchedAt || null, error: errors[s.id] || null })),
+  stores: stores.map((s) => ({ ...s, listings: stats[s.id] || 0, fetchedAt: results[s.id]?.fetchedAt || null, lastOk: status[s.id]?.lastOk || null, error: errors[s.id] || null })),
   products,
 };
 fs.writeFileSync(path.join(root, 'data/catalog.json'), JSON.stringify(catalog));
