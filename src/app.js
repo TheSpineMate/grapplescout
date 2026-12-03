@@ -128,6 +128,34 @@
     }
   }
 
+  // ---------- home hero slideshow ----------
+  // Only the first photo is in the HTML, so it loads first and fast. The other photos are added once the page has
+  // loaded, and the slideshow starts when they are all decoded (no blank slide). Never with reduced motion.
+  var heroMedia = document.querySelector('.hero-media[data-more]');
+  var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (heroMedia && !still) {
+    var startHero = function () {
+      var more;
+      try { more = JSON.parse(heroMedia.getAttribute('data-more')); } catch (e) { return; }
+      var waits = more.map(function (s) {
+        var img = document.createElement('img');
+        img.className = 'hero-slide';
+        img.alt = '';
+        img.width = 2400;
+        img.height = 1600;
+        img.sizes = '100vw';
+        img.srcset = s.srcset;
+        img.src = s.src;
+        if (s.pos) img.style.objectPosition = s.pos;
+        heroMedia.appendChild(img);
+        return img.decode ? img.decode().catch(function () { /* still start */ }) : Promise.resolve();
+      });
+      Promise.all(waits).then(function () { heroMedia.classList.add('play'); });
+    };
+    if (document.readyState === 'complete') startHero();
+    else window.addEventListener('load', startHero);
+  }
+
   // ---------- category browsing ----------
   var browse = document.getElementById('browse');
   if (!browse) return;

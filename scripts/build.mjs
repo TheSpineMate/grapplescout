@@ -106,8 +106,9 @@ const CAT_TILE = { gi: PH.grips, rashguard: PH.nogiMat, shorts: PH.nogiTakedown,
 const CAT_PHOTO = { gi: PH.giClass, rashguard: PH.nogiArena, shorts: PH.nogiPin, spats: PH.nogiGym, belt: PH.belt };
 const GUIDE_PHOTO = { 'bjj-gi-size-chart': PH.whiteGis, 'how-to-choose-a-bjj-gi': PH.guard, 'no-gi-gear-guide': PH.nogiPin };
 const unsplash = (ph, w) => `https://images.unsplash.com/${ph.id}?auto=format&fit=max&w=${w}&q=65`;
+const photoSrcset = (ph, w) => [480, 800, 1200, 1800, 2400].filter((x) => x <= Math.max(w, 480)).map((x) => `${unsplash(ph, x)} ${x}w`).join(', ');
 function photo(ph, { w, hgt, cls = '', eager = false, sizes = '100vw' }) {
-  const srcset = [480, 800, 1200, 1800, 2400].filter((x) => x <= Math.max(w, 480)).map((x) => `${unsplash(ph, x)} ${x}w`).join(', ');
+  const srcset = photoSrcset(ph, w);
   return `<img class="${cls}" src="${unsplash(ph, w)}" srcset="${srcset}" sizes="${sizes}" alt="${h(ph.alt)}" width="${w}" height="${hgt}"${ph.pos ? ` style="object-position:${ph.pos}"` : ''}${eager ? ' fetchpriority="high"' : ' loading="lazy"'} decoding="async">`;
 }
 function banner(ph, inner, crumbs) {
@@ -456,7 +457,7 @@ function homePage() {
   const nogiStats = statsFor(nogi);
   const stat = (n, label) => `<div><strong data-count="${n}">${n.toLocaleString('en-US')}</strong><span>${label}</span></div>`;
   const body = `<section class="hero bleed">
-<div class="hero-media" aria-hidden="true">${HERO_SLIDES.map((ph, i) => photo(ph, { w: 2400, hgt: 1600, cls: 'hero-slide', eager: i === 0 })).join('')}</div>
+<div class="hero-media" aria-hidden="true" data-more="${h(JSON.stringify(HERO_SLIDES.slice(1).map((ph) => ({ src: unsplash(ph, 2400), srcset: photoSrcset(ph, 2400), pos: ph.pos || '' }))))}">${photo(HERO_SLIDES[0], { w: 2400, hgt: 1600, cls: 'hero-slide', eager: true })}</div>
 <div class="hero-shade"></div>
 <div class="wrap hero-inner">
 <span class="eyebrow">Prices checked every day · ${storeCount} stores · ${brandList.length} brands</span>
