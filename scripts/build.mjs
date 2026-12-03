@@ -118,6 +118,12 @@ function banner(ph, inner, crumbs) {
 // ---------- data ----------
 const products = catalog.products;
 const bySlug = new Map(products.map((p) => [p.slug, p]));
+// A real comparison = a product in stock at 2 or more stores (the same rule that makes a product page indexable).
+const liveStoreCount = (p) => new Set(p.listings.filter((l) => l.inStock).map((l) => l.store)).size;
+const isCompared = (p) => liveStoreCount(p) >= 2;
+// A list page (collection or brand) is indexed only if it holds at least this many real comparisons:
+// a page that only repeats one store's catalogue adds nothing for searchers (thin affiliate content).
+const MIN_COMPARED = 3;
 const byCat = {};
 for (const cat of Object.keys(CATEGORIES)) byCat[cat] = products.filter((p) => p.cat === cat).sort((a, b) => score(b) - score(a));
 const collections = {};
@@ -126,6 +132,7 @@ for (const cat of Object.keys(CATEGORIES)) {
   collections[cat] = collectionsFor(cat, byCat[cat], cfg.minCollectionSize || 6);
   allCollections.push(...collections[cat]);
 }
+for (const c of allCollections) { c.multi = c.items.filter(isCompared).length; c.indexable = c.multi >= MIN_COMPARED; }
 const collectionPaths = new Set(allCollections.map((c) => c.path));
 const memberOf = new Map(); // product slug -> collections it appears in
 for (const c of allCollections) for (const p of c.items) { if (!memberOf.has(p.slug)) memberOf.set(p.slug, []); memberOf.get(p.slug).push(c); }
@@ -187,7 +194,7 @@ const guideCard = (g) => `<a class="guide-card" href="${u('/guides/' + g.slug + 
 
 function compareTable(items) {
   return `<div class="table-wrap"><table class="cmp"><thead><tr><th>Product</th><th>Lowest price</th><th>Store</th><th>Stores</th><th>Discount</th></tr></thead><tbody>
-${items.map((p) => `<tr><td><a href="${u('/p/' + p.slug + '/')}">${h(p.title)}</a></td><td>${priceUsd(p.minUsd)}</td><td>${h(storeName(p.bestStore))}</td><td>${p.stores.length}</td><td>${p.discount > 0 ? '−' + p.discount + '%' : '—'}</td></tr>`).join('')}
+${items.map((p) => `<tr><td><a href="${u('/p/' + p.slug + '/')}">${h(p.title)}</a></td><td>${priceUsd(p.minUsd)}</td><td>${h(storeName(p.bestStore))}</td><td>${liveStoreCount(p)}</td><td>${p.discount > 0 ? '−' + p.discount + '%' : '—'}</td></tr>`).join('')}
 </tbody></table></div>`;
 }
 
@@ -271,9 +278,12 @@ function collectionPage(col) {
   if (col.sort === 'price') items.sort((a, b) => a.minUsd - b.minUsd);
   else if (col.sort === 'discount') items.sort((a, b) => b.discount - a.discount);
   const st = statsFor(items);
-  const lname = col.h1.toLowerCase().replace('bjj', 'BJJ').replace('ibjjf', 'IBJJF').replace(/\ba(\d)\b/g, 'A$1').replace(/\bf(\d)\b/g, 'F$1');
+  // Lower case for use inside a sentence, but brand names keep their own spelling ("Kingz BJJ gis").
+  const lower = col.brand ? col.brand + col.h1.slice(col.brand.length).toLowerCase() : col.h1.toLowerCase();
+  const lname = lower.replace(/\bbjj\b/g, 'BJJ').replace('ibjjf', 'IBJJF').replace(/\ba(\d)\b/g, 'A$1').replace(/\bf(\d)\b/g, 'F$1');
   const brandsTxt = st.brands.slice(0, 6).map(([b, n]) => `${b} (${n})`).join(', ');
-  const intro = `We compared <strong>${items.length} ${h(lname)}</strong> from ${plural(st.brands.length, 'brand')} across ${plural(st.stores, 'store')}. The cheapest right now is the <a href="${u('/p/' + st.cheapest.slug + '/')}">${h(st.cheapest.title)}</a> at ${h(storeName(st.cheapest.bestStore))} for ${priceUsd(st.cheapest.minUsd)}; the median price is ${priceUsd(st.median)}.${st.sale.length ? ` ${st.sale.length} ${st.sale.length === 1 ? 'is' : 'are'} on sale today${st.deal ? `, the biggest discount being −${st.deal.discount}% on the <a href="${u('/p/' + st.deal.slug + '/')}">${h(st.deal.title)}</a>` : ''}.` : ''}`;
+  const cmpTxt = col.multi ? ` ${col.multi === items.length ? (items.length === 1 ? 'It is' : 'All are') : `${col.multi} ${col.multi === 1 ? 'is' : 'are'}`} in stock at 2 or more stores, so you can compare prices.` : '';
+  const intro = `We track <strong>${items.length} ${h(lname)}</strong> from ${plural(st.brands.length, 'brand')} across ${plural(st.stores, 'store')}.${cmpTxt} The cheapest right now is the <a href="${u('/p/' + st.cheapest.slug + '/')}">${h(st.cheapest.title)}</a> at ${h(storeName(st.cheapest.bestStore))} for ${priceUsd(st.cheapest.minUsd)}; the median price is ${priceUsd(st.median)}.${st.sale.length ? ` ${st.sale.length} ${st.sale.length === 1 ? 'is' : 'are'} on sale today${st.deal ? `, the biggest discount being −${st.deal.discount}% on the <a href="${u('/p/' + st.deal.slug + '/')}">${h(st.deal.title)}</a>` : ''}.` : ''}`;
   const picks = [
     ['Cheapest', st.cheapest],
     st.deal ? ['Biggest discount', st.deal] : null,
@@ -287,11 +297,12 @@ function collectionPage(col) {
   if (st.deal) faq.push([`Are any ${lname} on sale?`, `Yes, ${st.sale.length} of them. The biggest discount today is ${st.deal.discount}% on the ${st.deal.title} at ${storeName(st.deal.bestStore)}.`]);
   const related = collections[col.cat].filter((c) => c !== col && (c.brand === col.brand || !col.brand)).slice(0, 14);
   const crumbs = [['Home', '/'], [C.plural, `/${C.slug}/`], [col.h1, col.path]];
+  const top = items.filter(isCompared).slice(0, 10);
   const ph = col.cat === 'gi' && col.slug.startsWith('women') ? PH.women : col.slug === 'lightweight' || col.slug.startsWith('ibjjf') ? PH.throw : col.cat === 'gi' && col.slug.startsWith('white') ? PH.whiteGis : CAT_PHOTO[col.cat];
-  const body = `${banner(ph, `<h1>${h(col.h1)}</h1><p class="banner-lead">${items.length} compared across ${plural(st.stores, 'store')} · from ${priceUsd(st.min)} · updated ${UPDATED_HUMAN}</p>`, crumbs)}
+  const body = `${banner(ph, `<h1>${h(col.h1)}</h1><p class="banner-lead">${items.length} products from ${plural(st.stores, 'store')}${col.multi ? ` · ${col.multi} compared across 2+ stores` : ''} · from ${priceUsd(st.min)} · updated ${UPDATED_HUMAN}</p>`, crumbs)}
 <p class="lead">${intro}</p>${col.context ? `<p class="context">${h(col.context)}</p>` : ''}
 <div class="picks">${picks.map(([label, p]) => `<a class="pick" href="${u('/p/' + p.slug + '/')}"><span class="pick-label">${label}</span>${p.image ? `<img src="${h(imgUrl(p.image, 160))}" alt="" loading="lazy" width="80" height="80">` : ''}<span class="pick-title">${h(p.title)}</span><span class="pick-price">${priceUsd(p.minUsd)} <small>at ${h(storeName(p.bestStore))}</small></span></a>`).join('')}</div>
-<h2>Top ${Math.min(10, items.length)} compared</h2>${compareTable(items.slice(0, 10))}
+${top.length ? `<h2>Top ${top.length} compared</h2>${compareTable(top)}` : ''}
 <h2>All ${items.length} ${h(lname)}</h2>${grid(items.slice(0, COL_LIMIT))}${items.length > COL_LIMIT ? `<p class="see-all"><a class="btn" href="${u('/' + C.slug + '/')}${col.q ? '?' + h(col.q) : ''}">Browse all ${items.length} with filters</a></p>` : ''}
 <h2>FAQ</h2><div class="faq">${faq.map(([q, a]) => `<details><summary>${h(q)}</summary><p>${h(a)}</p></details>`).join('')}</div>
 ${related.length ? `<h2>Related</h2><div class="chips">${related.map((c) => `<a class="chip" href="${u(c.path)}">${h(c.h1)}</a>`).join('')}</div>` : ''}`;
@@ -300,9 +311,15 @@ ${related.length ? `<h2>Related</h2><div class="chips">${related.map((c) => `<a 
     { '@context': 'https://schema.org', '@type': 'ItemList', name: col.h1, numberOfItems: items.length, itemListElement: items.slice(0, 30).map((p, i) => ({ '@type': 'ListItem', position: i + 1, url: abs('/p/' + p.slug + '/'), name: p.title })) },
   ];
   page(col.path, layout({
-    title: `${col.h1}: ${items.length} Compared, from ${fmt(st.min)} (${UPDATED.slice(0, 4)}) | ${cfg.name}`,
-    desc: `${items.length} ${lname} compared across ${st.stores} stores. Cheapest: ${st.cheapest.title} at ${fmt(st.cheapest.minUsd)}. Prices updated daily.`,
+    // The title counts only real comparisons; a page without enough of them is kept for visitors but not indexed.
+    title: col.indexable
+      ? `${col.h1}: ${col.multi} Compared, from ${fmt(st.min)} (${UPDATED.slice(0, 4)}) | ${cfg.name}`
+      : `${col.h1}: ${items.length} Products, from ${fmt(st.min)} | ${cfg.name}`,
+    desc: col.indexable
+      ? `${col.multi} ${lname} compared across 2 or more stores (${items.length} tracked in ${st.stores} stores). Cheapest: ${st.cheapest.title} at ${fmt(st.cheapest.minUsd)}. Prices updated daily.`
+      : `${items.length} ${lname} from ${plural(st.stores, 'store')}, from ${fmt(st.min)}. Cheapest: ${st.cheapest.title}. Prices updated daily.`,
     path: col.path, body, jsonld, ogImage: st.cheapest.image, crumbs, crumbsInBanner: true,
+    noindex: !col.indexable,
   }));
 }
 
@@ -375,7 +392,7 @@ ${sameBrand.length ? `<h2>More from ${h(p.brand)}</h2>${grid(sameBrand)}` : ''}`
       offerCount: live.length, availability: 'https://schema.org/InStock', url: abs(`/p/${p.slug}/`),
     },
   }];
-  const liveStores = new Set(live.map((l) => l.store)).size;
+  const liveStores = liveStoreCount(p);
   page(`/p/${p.slug}/`, layout({
     // A comparison shows its lowest price in US dollars (the same figure as the AggregateOffer), not in the cheapest
     // store's currency (zloty or kroner mean little to most readers); a single-store page keeps the store's real price.
@@ -500,12 +517,16 @@ function brandsPages() {
       return x.length ? `<h2>${h(b)} ${h(C.plural)} (${x.length})</h2>${grid(x.slice(0, 24))}${x.length > 24 ? `<p><a href="${u('/' + C.slug + '/' + slugify(b) + '/')}">See all ${x.length} →</a></p>` : ''}` : '';
     }).join('');
     const st = statsFor(it);
+    const multi = it.filter(isCompared).length;
+    const indexable = it.length >= cfg.minCollectionSize && multi >= MIN_COMPARED;
     page(`/brands/${slugify(b)}/`, layout({
-      title: `${b} Prices: Compare ${it.length} Products | ${cfg.name}`,
-      desc: `Compare prices for ${it.length} ${b} products across ${st.stores} stores, from ${fmt(st.min)}. Updated daily.`,
+      title: indexable ? `${b} Prices: ${multi} Products Compared | ${cfg.name}` : `${b}: ${it.length} Products, from ${fmt(st.min)} | ${cfg.name}`,
+      desc: indexable
+        ? `Compare prices for ${multi} ${b} products sold by 2 or more stores (${it.length} tracked in ${st.stores} stores), from ${fmt(st.min)}. Updated daily.`
+        : `${it.length} ${b} products from ${plural(st.stores, 'store')}, from ${fmt(st.min)}. Updated daily.`,
       path: `/brands/${slugify(b)}/`, crumbs: [['Home', '/'], ['Brands', '/brands/'], [b, `/brands/${slugify(b)}/`]],
-      noindex: it.length < cfg.minCollectionSize,
-      body: `<h1>${h(b)}</h1><p class="lead">${it.length} ${h(b)} products tracked across ${plural(st.stores, 'store')}, from ${priceUsd(st.min)}.</p>${cols.length ? `<div class="chips">${cols.map((c) => `<a class="chip" href="${u(c.path)}">${h(c.h1)}</a>`).join('')}</div>` : ''}${sections}`,
+      noindex: !indexable,
+      body: `<h1>${h(b)}</h1><p class="lead">${it.length} ${h(b)} products tracked across ${plural(st.stores, 'store')}, from ${priceUsd(st.min)}.${multi ? ` ${multi} ${multi === 1 ? 'is' : 'are'} in stock at 2 or more stores.` : ''}</p>${cols.length ? `<div class="chips">${cols.map((c) => `<a class="chip" href="${u(c.path)}">${h(c.h1)}</a>`).join('')}</div>` : ''}${sections}`,
     }));
   }
 }
@@ -604,8 +625,8 @@ function seoFiles(urls) {
     console.log(`IndexNow: ${changed.length} changed indexable pages`);
   }
   write('robots.txt', `User-agent: *\nAllow: /\n\nSitemap: ${abs('/sitemap.xml')}\n`);
-  const cats = Object.entries(CATEGORIES).map(([cat, C]) => `- [${C.plural}](${abs('/' + C.slug + '/')}): ${byCat[cat].length} products compared`).join('\n');
-  const cols = allCollections.filter((c) => !c.brand).slice(0, 80).map((c) => `- [${c.h1}](${abs(c.path)}): ${c.items.length} products, from $${Math.min(...c.items.map((p) => p.minUsd))}`).join('\n');
+  const cats = Object.entries(CATEGORIES).map(([cat, C]) => `- [${C.plural}](${abs('/' + C.slug + '/')}): ${byCat[cat].length} products tracked, ${byCat[cat].filter(isCompared).length} compared across 2+ stores`).join('\n');
+  const cols = allCollections.filter((c) => !c.brand && c.indexable).slice(0, 80).map((c) => `- [${c.h1}](${abs(c.path)}): ${c.multi} compared across 2+ stores, from ${Math.min(...c.items.map((p) => p.minUsd))}`).join('\n');
   write('llms.txt', `# ${cfg.name}\n\n> ${cfg.tagline}. Daily price comparison of Brazilian jiu-jitsu (BJJ) gis, rash guards, grappling shorts, spats and belts from ${storeCount} online stores. Last update: ${UPDATED}.\n\n## Categories\n${cats}\n\n## Guides\n${GUIDES.map((g) => `- [${g.h1}](${abs('/guides/' + g.slug + '/')}): ${g.desc}`).join('\n')}\n\n## Popular comparisons\n${cols}\n`);
 }
 
