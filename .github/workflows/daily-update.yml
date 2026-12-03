@@ -103,7 +103,7 @@ jobs:
     env:
       # Fail when this many stores or more have a problem (failed, saved copy or 0 products, no double count).
       # One or two stores down on a given day is normal.
-      MAX_PROBLEMS: 0
+      MAX_PROBLEMS: 4
       PROBLEMS: ${{ needs.update.outputs.problems }}
       ZERO_WITHOUT_COPY: ${{ needs.update.outputs.zero_without_copy }}
       RATES_DATE: ${{ needs.update.outputs.rates_date }}
