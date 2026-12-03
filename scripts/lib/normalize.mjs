@@ -15,7 +15,7 @@ const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // ---------- brands ----------
 const BRANDS = {
   Tatami: ['tatami fightwear ltd.', 'tatami fightwear', 'tatami'],
-  Progress: ['progress jiu jitsu', 'progress jj', 'progress'],
+  Progress: ['progress jiu jitsu', 'progress jj', 'progress bjj', 'progress'],
   Fumetsu: ['fumetsu'],
   Kingz: ['kingz kimonos', 'kingz'],
   Fuji: ['fuji sports', 'fuji gis', 'fuji'],
@@ -31,23 +31,23 @@ const BRANDS = {
   'Albino & Preto': ['albino & preto', 'albino and preto', 'a&p'],
   '93brand': ['93brand', '93 brand'],
   CTRL: ['ctrl industries', 'ctrl'],
-  Fluory: ['fluory sportswear', 'fluory'],
+  Fluory: ['fluory sportswear', 'fluory bjj', 'fluory'],
   Phalanx: ['phalanx formations', 'phalanx'],
   'Future Kimonos': ['future kimonos', 'earn the glory', 'f u t u r e'],
   Engage: ['engage®', 'engage'],
   Scramble: ['scramble'],
   Manto: ['manto'],
   Maeda: ['maeda'],
-  Loyal: ['loyal'],
+  Loyal: ['loyal kimonos', 'loyal'],
   'Choke Republic': ['choke republic'],
   Adidas: ['adidas fitness', 'adidas'],
   Fairtex: ['fairtex'],
   'Moya Brand': ['moya brand', 'moya'],
   'Roll Supreme': ['roll supreme'],
-  'Pride Or Die': ['pride or die'],
-  'Wicked One': ['wicked one'],
-  'Phantom Athletics': ['phantom athletics'],
-  'Fuji Mae': ['fuji mae'],
+  'Pride Or Die': ['pride or die', 'prideordie'],
+  'Wicked One': ['wicked one', 'wicked1'],
+  'Phantom Athletics': ['phantom athletics', 'phantom'],
+  'Fuji Mae': ['fuji mae', 'fujimae'],
   Bytomic: ['bytomic'],
   Ronin: ['ronin brand', 'ronin'],
   Raven: ['raven fightwear', 'raven'],
@@ -85,6 +85,10 @@ const BRANDS = {
   'Metal Boxe': ['metal boxe'],
   'RDX Sports': ['rdx sports', 'rdx'],
   Budovideos: ['budovideos', 'budo videos'],
+  Century: ['century martial arts', 'century us retail', 'century'],
+  Okami: ['okami fightwear', 'okami'],
+  Morgan: ['morgan sports brand', 'morgan sports', 'morgan'],
+  Grips: ['grips athletics', 'grips athletic', 'grips'],
 };
 const ALIAS_TO_BRAND = new Map();
 for (const [brand, aliases] of Object.entries(BRANDS)) for (const a of aliases) ALIAS_TO_BRAND.set(a, brand);
@@ -112,7 +116,7 @@ const COLOR_DEFS = [
   // English and French, then Spanish, German, Italian, Norwegian and Polish (accents already removed)
   ['unbleached', /^(unbleached|ecru|cream|creme|natural|naturel|bone|offwhite|off-white|ivory|sand|sable|beige|oatmeal|apricot|raw|vanilla|crudo|natur|naturale)$/],
   ['white', /^(white|blanc|blanche|whiteout|blanco|blanca|weiss|weiß|bianco|bianca|hvit|hvitt|hvite|bialy|biala|biale|bialo|branco|branca)$/],
-  ['black', /^(black|noir|noire|blackout|onyx|blk|negro|negra|schwarz|nero|nera|svart|czarny|czarna|czarne|czarno|preto|preta)$/],
+  ['black', /^(black|noir|noire|blackout|onyx|blk|negro|negra|schwarz|nero|nera|svart|sort|czarny|czarna|czarne|czarno|preto|preta)$/],
   ['navy', /^(navy|marine|midnight|marino|dunkelblau|granatowy|granatowa|granatowe)$/],
   ['blue', /^(blue|bleu|bleue|royal|cobalt|azul|teal|aqua|turquoise|cyan|sky|ice|babyblue|darkblue|blau|blu|azzurro|bla|niebieski|niebieska|niebieskie|niebiesko)$/],
   ['grey', /^(grey|gray|gris|grise|charcoal|graphite|slate|silver|argent|ash|steel|anthracite|concrete|cannon|smoke|stone|grau|grigio|gra|szary|szara|szare|szaro|cinza|srebrny|srebrna|srebrne)$/],
@@ -230,9 +234,9 @@ function classify(store, raw) {
 function audienceOf(title, sizes) {
   const t = deaccent(title).toLowerCase().replace(/[’´`]/g, "'");
   const kid = /\b(kids?|kid's|child(ren)?('s)?|youth|junior|juniors|toddler|newborn|boys?|girls?|enfants?|infant|baby|ninos?|ninas?|infantil|kinder|bambin[oi]|barn|dzieci\w*)\b/.test(t);
-  if (kid && /\badults?\b/.test(t)) return 'men';
+  if (kid && /\b(adults?|voksne)\b/.test(t)) return 'men';
   if (kid) return 'kids';
-  if (/\b(women|women's|womens|woman|ladies|lady|female|femme|femmes|wmns|mujer|damen|frauen|donna|dame|damsk\w*)\b/.test(t)) return 'women';
+  if (/\b(women|women's|womens|woman|ladies|lady|female|femme|femmes|wmns|mujer|damen|frauen|donna|dame|damer|damsk\w*)\b/.test(t)) return 'women';
   if (sizes.length && sizes.every((x) => /^(M0|K\d|C0|C\d|Y\d|Y0)/.test(x))) return 'kids';
   if (sizes.length && sizes.every((x) => /^[FW]\d/.test(x))) return 'women';
   return 'men';
@@ -278,7 +282,7 @@ const CATEGORY_WORDS = {
   spats: /\b(spats?|leggings?|compression (pants?|tights?)|pantalons? de compression|grappling tights?|tights?)\b|\b(bjj|jiu[- ]?jitsu|jjb|grappling)\b/gi,
   belt: /\b(bjj|jiu[- ]?jitsu|jjb|brazilian|br[ée]silien)\b|\bbelts?\b|\bceintures?\b|\bgi\b|\brank(ed)?\b/gi,
 };
-const AUDIENCE_WORDS = /\b(men's|mens|men|homme|hommes|women's|womens|women|woman|ladies|lady|female|femme|femmes|kids'|kids|kid's|children's|children|child|youth|junior|juniors|enfants?|adults'?|adult's|adult|adulte|unisex|boys?|girls?|hombre|mujer|ni[nñ]os?|ni[nñ]as?|infantil|herren|damen|kinder|frauen|uomo|donna|bambin[oi]|herre|dame|barn|m[eę]sk(i|a|ie)|damskie|dzieci[eę]c[ya]|dla dzieci)(?![\w])/gi;
+const AUDIENCE_WORDS = /\b(men's|mens|men|homme|hommes|women's|womens|women|woman|ladies|lady|female|femme|femmes|kids'|kids|kid's|children's|children|child|youth|junior|juniors|enfants?|adults'?|adult's|adult|adulte|unisex|boys?|girls?|hombre|mujer|ni[nñ]os?|ni[nñ]as?|infantil|herren|damen|kinder|frauen|uomo|donna|bambin[oi]|herre|dame|damer|barn|voksne|m[eę]sk(i|a|ie)|damskie|dzieci[eę]c[ya]|dla dzieci)(?![\w])/gi;
 const NOISE = /\b(ibjjf|approved|compliant|legal|new & improved|new|limited edition|edition limit[ée]e|exclusivit[ée]|exclusive|free|sale|presale|pre-order|preorder|\d{4} model|model)\b/gi;
 // Little words of each store language, dropped from model names so "Kimono de BJJ X" matches "X BJJ Gi".
 const STOP = {
