@@ -41,15 +41,20 @@ function slim(p) {
   };
 }
 
-async function fetchJson(url, attempt = 0) {
+async function fetchJson(url, attempt = 0, expectCurrency = '') {
   const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' }, redirect: 'follow', signal: AbortSignal.timeout(40000) });
   if (res.status === 429 || res.status >= 500) {
     if (attempt >= 5) throw new Error(`HTTP ${res.status} after retries: ${url}`);
     const wait = Number(res.headers.get('retry-after')) * 1000 || 3000 * (attempt + 1);
     await sleep(wait);
-    return fetchJson(url, attempt + 1);
+    return fetchJson(url, attempt + 1, expectCurrency);
   }
   if (!res.ok) throw new Error(`HTTP ${res.status}: ${url}`);
+  // Safety net: Shopify says in the cart_currency cookie which currency the prices are in.
+  // Prices in another currency than the store's would be shown with the wrong symbol, so refuse them.
+  const cookies = res.headers.getSetCookie ? res.headers.getSetCookie().join('; ') : res.headers.get('set-cookie') || '';
+  const got = /\bcart_currency=([A-Z]{3})\b/.exec(cookies)?.[1];
+  if (expectCurrency && got && got !== expectCurrency) throw new Error(`prices came in ${got} instead of ${expectCurrency}: ${url}`);
   return res.json();
 }
 
@@ -58,12 +63,15 @@ export async function downloadStore(store, { maxAgeHours = 0, log = console.log 
   const file = path.join(CACHE_DIR, `${store.id}.json`);
   if (maxAgeHours > 0 && fs.existsSync(file)) {
     const ageH = (Date.now() - fs.statSync(file).mtimeMs) / 36e5;
-    if (ageH < maxAgeHours) return JSON.parse(fs.readFileSync(file, 'utf8'));
+    const cached = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (ageH < maxAgeHours && cached.currency === store.currency) return cached;
   }
   const products = [];
   try {
     for (let page = 1; page <= MAX_PAGES; page++) {
-      const data = await fetchJson(`https://${store.domain}/products.json?limit=${PAGE_SIZE}&page=${page}`);
+      // With Shopify Markets the feed answers in the currency of the visitor's country (USD from GitHub's US servers),
+      // so ask for the store's own currency explicitly. Not country=: venum-row is registered in Hong Kong but sells in USD.
+      const data = await fetchJson(`https://${store.domain}/products.json?limit=${PAGE_SIZE}&page=${page}&currency=${store.currency}`, 0, store.currency);
       const batch = data.products || [];
       products.push(...batch.map(slim));
       // Shopify can return a short page before the end (hidden products still count toward the page size),
@@ -75,13 +83,14 @@ export async function downloadStore(store, { maxAgeHours = 0, log = console.log 
     // A store that is briefly down or blocking us keeps yesterday's data for up to 3 days,
     // so its product pages do not vanish from the site (and from Google) for one bad day.
     const saved = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
-    if (saved && (Date.now() - Date.parse(saved.fetchedAt)) / 36e5 < 72) {
+    // Copies saved before 3 Dec 2026 carry no currency stamp and may hold USD prices: never reuse them.
+    if (saved && saved.currency === store.currency && (Date.now() - Date.parse(saved.fetchedAt)) / 36e5 < 72) {
       log(`  ${store.id}: download failed (${e.message}), using the copy from ${saved.fetchedAt.slice(0, 10)}`);
       return saved;
     }
     throw e;
   }
-  const out = { store: store.id, fetchedAt: new Date().toISOString(), products };
+  const out = { store: store.id, currency: store.currency, fetchedAt: new Date().toISOString(), products };
   fs.writeFileSync(file, JSON.stringify(out));
   log(`  ${store.id}: ${products.length} products`);
   return out;
