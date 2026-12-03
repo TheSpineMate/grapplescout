@@ -59,6 +59,22 @@ const catalog = {
 };
 fs.writeFileSync(path.join(root, 'data/catalog.json'), JSON.stringify(catalog));
 
+// Health of today's fetch, for the daily check in the workflow (health.json, not committed).
+// savedCopy: download failed, yesterday's copy used. failed: no data at all. zero: no product kept from the store.
+// With --cache, reused downloads are not failures, so savedCopy stays empty.
+const savedCopy = useCache ? [] : Object.entries(results).filter(([, r]) => r.fetchedAt < startedAt).map(([id]) => id);
+const zero = stores.filter((s) => !stats[s.id]).map((s) => s.id);
+fs.writeFileSync(path.join(root, 'health.json'), JSON.stringify({
+  date: catalog.generatedAt.slice(0, 10),
+  stores: stores.length,
+  ok: stores.length - new Set([...savedCopy, ...Object.keys(errors), ...zero]).size,
+  savedCopy, failed: Object.keys(errors), zero,
+  zeroWithoutCopy: zero.filter((id) => !savedCopy.includes(id)),
+  products: products.length,
+  listings: products.reduce((n, p) => n + p.listings.length, 0),
+  ratesDate: ratesDate || null,
+}, null, 1));
+
 // price history: one point per product per day (lowest in-stock price in USD)
 const histFile = path.join(root, 'data/price-history.json');
 const hist = fs.existsSync(histFile) ? JSON.parse(fs.readFileSync(histFile, 'utf8')) : {};

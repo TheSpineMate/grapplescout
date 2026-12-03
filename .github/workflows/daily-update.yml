@@ -20,6 +20,11 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
+    outputs:
+      problems: ${{ steps.health.outputs.problems }}
+      zero_without_copy: ${{ steps.health.outputs.zero_without_copy }}
+      rates_date: ${{ steps.health.outputs.rates_date }}
+      date: ${{ steps.health.outputs.date }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,6 +41,11 @@ jobs:
         run: npm run update
         env:
           CW_CACHE_DIR: .store-cache
+      # Readable summary on the run page, and the figures the "check" job tests. Never fails the deploy.
+      - name: Health summary
+        id: health
+        continue-on-error: true
+        run: node scripts/health-summary.mjs
       # Only small data files are kept in the repository (price history, rates, store status, page dates):
       # the catalogue is rebuilt from scratch every day.
       - name: Save price history
@@ -85,3 +95,53 @@ jobs:
           else
             echo "::warning title=IndexNow::HTTP $code for $urls changed pages: $(head -c 300 response.txt)"
           fi
+  # Daily check. A separate job AFTER the deploy, so it can never stop the site from going online:
+  # when something is wrong it fails on its own, which turns the run red and makes GitHub send an e-mail.
+  check:
+    needs: [update, deploy]
+    runs-on: ubuntu-latest
+    env:
+      # Fail when this many stores or more have a problem (failed, saved copy or 0 products, no double count).
+      # One or two stores down on a given day is normal.
+      MAX_PROBLEMS: 4
+      PROBLEMS: ${{ needs.update.outputs.problems }}
+      ZERO_WITHOUT_COPY: ${{ needs.update.outputs.zero_without_copy }}
+      RATES_DATE: ${{ needs.update.outputs.rates_date }}
+      FETCH_DATE: ${{ needs.update.outputs.date }}
+    steps:
+      - name: Check stores, online date and exchange rates
+        run: |
+          fail=0
+          err() { echo "::error title=Daily check::$1"; echo "- ❌ $1" >> "$GITHUB_STEP_SUMMARY"; fail=1; }
+          ok() { echo "- ✅ $1" >> "$GITHUB_STEP_SUMMARY"; }
+          echo "## Daily check" >> "$GITHUB_STEP_SUMMARY"
+          today=$(date -u +%F)
+
+          # a) too many stores with a problem
+          if [ -z "$PROBLEMS" ] || [ "$PROBLEMS" -lt 0 ]; then err "No health data from the update job"
+          elif [ "$PROBLEMS" -ge "$MAX_PROBLEMS" ]; then err "$PROBLEMS stores have a problem (limit: fewer than $MAX_PROBLEMS). See the summary of the update job."
+          else ok "$PROBLEMS store(s) with a problem (limit: fewer than $MAX_PROBLEMS)"; fi
+
+          # b) a store with 0 products and no saved copy disappears from the site
+          if [ -n "$ZERO_WITHOUT_COPY" ]; then err "0 products and no saved copy: $ZERO_WITHOUT_COPY (these stores disappear from the site)"
+          else ok "No store has disappeared from the site"; fi
+
+          # c) the site online shows today's update (GitHub Pages may need a minute after the deploy)
+          sleep 60
+          online=""
+          for i in 1 2 3; do
+            online=$(curl -s "https://grapplescout.com/llms.txt?check=$(date +%s)" | grep -o 'Last update: [0-9-]*' | cut -d' ' -f3)
+            [ "$online" = "$today" ] && break
+            sleep 60
+          done
+          if [ "$online" = "$today" ]; then ok "Site online updated today ($today)"
+          else err "The site online shows the update of '${online:-nothing}', not today ($today)"; fi
+
+          # d) exchange rates older than 4 days (ECB weekends and holidays are fine)
+          if [ -z "$RATES_DATE" ]; then err "Exchange rate date unknown"
+          else
+            age=$(( ( $(date -u -d "$today" +%s) - $(date -u -d "$RATES_DATE" +%s) ) / 86400 ))
+            if [ "$age" -gt 4 ]; then err "Exchange rates are $age days old ($RATES_DATE)"
+            else ok "Exchange rates of $RATES_DATE ($age day(s) old)"; fi
+          fi
+          exit $fail
