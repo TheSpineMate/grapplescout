@@ -9,7 +9,7 @@ export const CATEGORIES = {
   belt: { slug: 'belts', noun: 'BJJ Belt', plural: 'BJJ Belts' },
 };
 
-const deaccent = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '');
+const deaccent = (s) => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ł/g, 'l').replace(/Ł/g, 'L');
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // ---------- brands ----------
@@ -111,22 +111,22 @@ const COLOR_DEFS = [
   ['camo', /^(camo|camouflage)$/],
   // English and French, then Spanish, German, Italian, Norwegian and Polish (accents already removed)
   ['unbleached', /^(unbleached|ecru|cream|creme|natural|naturel|bone|offwhite|off-white|ivory|sand|sable|beige|oatmeal|apricot|raw|vanilla|crudo|natur|naturale)$/],
-  ['white', /^(white|blanc|blanche|whiteout|blanco|blanca|weiss|weiß|bianco|bianca|hvit|bialy|biały|biala|biała)$/],
-  ['black', /^(black|noir|noire|blackout|onyx|blk|negro|negra|schwarz|nero|nera|svart|czarny|czarna)$/],
-  ['navy', /^(navy|marine|midnight|marino|dunkelblau|granatowy|granatowa)$/],
-  ['blue', /^(blue|bleu|bleue|royal|cobalt|azul|teal|aqua|turquoise|cyan|sky|ice|babyblue|darkblue|blau|blu|azzurro|bla|niebieski|niebieska)$/],
-  ['grey', /^(grey|gray|gris|grise|charcoal|graphite|slate|silver|argent|ash|steel|anthracite|concrete|cannon|smoke|stone|grau|grigio|gra|szary|szara)$/],
-  ['green', /^(green|vert|verte|olive|khaki|kaki|military|army|forest|sage|mint|emerald|jade|lime|moss|verde|gruen|grün|grun|oliv|grønn|gronn|zielony|zielona)$/],
-  ['red', /^(red|rouge|burgundy|maroon|bordeaux|crimson|wine|scarlet|cherry|rojo|roja|rot|rosso|rossa|rød|czerwony|czerwona)$/],
-  ['pink', /^(pink|rose|fuchsia|magenta|coral|guava|peach|salmon|rosa|rozowy|różowy|rozowa)$/],
-  ['purple', /^(purple|violet|violette|lavender|lilac|plum|mauve|morado|morada|lila|viola|lilla|fioletowy|fioletowa)$/],
-  ['yellow', /^(yellow|jaune|gold|or|dore|mustard|lemon|amarillo|gelb|giallo|gul|zolty|zołty|zolta|zołta)$/],
-  ['orange', /^(orange|rust|copper|mandarine|naranja|arancione|pomaranczowy|pomarańczowy)$/],
-  ['brown', /^(brown|marron|tan|mocha|coffee|chocolate|camel|bronze|sandstone|braun|marrone|brun|brazowy|brązowy|brazowa)$/],
+  ['white', /^(white|blanc|blanche|whiteout|blanco|blanca|weiss|weiß|bianco|bianca|hvit|hvitt|hvite|bialy|biala|biale|bialo)$/],
+  ['black', /^(black|noir|noire|blackout|onyx|blk|negro|negra|schwarz|nero|nera|svart|czarny|czarna|czarne|czarno)$/],
+  ['navy', /^(navy|marine|midnight|marino|dunkelblau|granatowy|granatowa|granatowe)$/],
+  ['blue', /^(blue|bleu|bleue|royal|cobalt|azul|teal|aqua|turquoise|cyan|sky|ice|babyblue|darkblue|blau|blu|azzurro|bla|niebieski|niebieska|niebieskie|niebiesko)$/],
+  ['grey', /^(grey|gray|gris|grise|charcoal|graphite|slate|silver|argent|ash|steel|anthracite|concrete|cannon|smoke|stone|grau|grigio|gra|szary|szara|szare|szaro|srebrny|srebrna|srebrne)$/],
+  ['green', /^(green|vert|verte|olive|khaki|kaki|military|army|forest|sage|mint|emerald|jade|lime|moss|verde|gruen|grün|grun|oliv|grønn|gronn|zielony|zielona|zielone|oliwkowy|oliwkowa|oliwkowe)$/],
+  ['red', /^(red|rouge|burgundy|maroon|bordeaux|crimson|wine|scarlet|cherry|rojo|roja|rot|rosso|rossa|rød|czerwony|czerwona|czerwone|czerwono)$/],
+  ['pink', /^(pink|rose|fuchsia|magenta|coral|guava|peach|salmon|rosa|rozowy|rozowa|rozowe)$/],
+  ['purple', /^(purple|violet|violette|lavender|lilac|plum|mauve|morado|morada|lila|viola|lilla|fioletowy|fioletowa|fioletowe|purpurowy|purpurowa|purpurowe)$/],
+  ['yellow', /^(yellow|jaune|gold|or|dore|mustard|lemon|amarillo|gelb|giallo|gul|zolty|zolta|zolte|zolto)$/],
+  ['orange', /^(orange|rust|copper|mandarine|naranja|arancione|pomaranczowy|pomaranczowa|pomaranczowe)$/],
+  ['brown', /^(brown|marron|tan|mocha|coffee|chocolate|camel|bronze|sandstone|braun|marrone|brun|brazowy|brazowa|brazowe)$/],
 ];
 const COLOR_MODIFIER = /^(light|dark|deep|bright|neon|fluo|pastel|heather|matte|clair|fonce|all|triple|and|et|with|on)$/;
 // Unambiguous colour words that may be dropped from anywhere in a model name.
-const CORE_COLOR = /^(white|black|blue|navy|grey|gray|red|green|pink|purple|yellow|orange|brown|khaki|olive|burgundy|blanc|blanche|noir|noire|bleu|bleue|gris|grise|rouge|vert|verte|jaune|marron|blanco|blanca|negro|negra|azul|morado|weiss|schwarz|blau|grau|bianco|nero|hvit|svart)$/;
+const CORE_COLOR = /^(white|black|blue|navy|grey|gray|red|green|pink|purple|yellow|orange|brown|khaki|olive|burgundy|blanc|blanche|noir|noire|bleu|bleue|gris|grise|rouge|vert|verte|jaune|marron|blanco|blanca|negro|negra|azul|morado|weiss|schwarz|blau|grau|bianco|nero|hvit|svart|bialy|biala|biale|czarny|czarna|czarne|niebieski|niebieska|niebieskie|szary|szara|szare|granatowy|granatowa|granatowe)$/;
 const NOT_A_COLOR_SEGMENT = /\b(label|weave|series|edition|collection|fit|pack|size|weapons)\b/i;
 export const COLOR_ORDER = ['white', 'unbleached', 'blue', 'navy', 'black', 'grey', 'green', 'red', 'pink', 'purple', 'yellow', 'orange', 'brown', 'camo'];
 
@@ -166,7 +166,9 @@ function looseColors(phrase) {
 }
 
 // ---------- classification ----------
-const SKIP_TITLE = /\b(camp|immersion|seminar|wholesale|mystery|gift ?card|bundle|starter|kit|pack|patch(es)?|sticker|book|dvd|poster|keychain|magnet|deposit|custom(izable|ised|ized)?|sample|test product|insurance|shipping protection|route package)\b/i;
+// "with a white belt" in the store languages: a belt that comes with a gi, not a belt for sale.
+const BELT_BUNDLE = /(\bwith|\bw\/|\+|\bincl\.?|\binkl\.?|\bincluding|\bmed|\bcon|\bavec|\bmit|\bz|\bwithout|\bsans|\bsin|\buten)\s+(\S+\s+){0,3}(belts?|ceintures?|cintur[oó]n|belte|g[uü]rtel|pas)\b.*$|\b(belts?|ceintures?|cintur[oó]n|belte|g[uü]rtel)\s+(\S+\s+){0,2}(incluid[oa]|included|inclus[e]?|offerte?|gratuite?|inklusive|inkl\.?)(?=\s|$|\W).*$|(\bz\s+)?(\S+\s+)?\bpas(em)?\s+w\s+komplecie\b.*$/i;
+const SKIP_TITLE = /\b(camp|immersion|seminar|wholesale|mystery|gift ?card|bundle|starter|kit|pack|patch(es)?|sticker|book|dvd|poster|key ?chain|magnet|startpakke|deposit|custom(izable|ised|ized)?|sample|test product|insurance|shipping protection|route package)\b/i;
 const NOT_APPAREL = /\b(suction|mini gi|bag|backpack|duffel|hoodie|hoody|sweatshirt|crewneck|tee|t-shirt|tshirt|jacket|parka|coat|hat|cap|beanie|sock|socks|towel|wash|soap|tape|mug|bottle|dummy|mat|mats|flag|print|shoes?|slides?|sandal|wallet|robe|poncho|veste|sac|casquette|sweat|doudoune|tag|luggage|ornament|plush|toy|pin|lanyard|necklace|freshener|opener|hanger|detergent|spray)\b/i;
 
 function classify(store, raw) {
@@ -200,11 +202,16 @@ function classify(store, raw) {
   const beltText = tl
     .replace(/\([^)]*(free|with|incl|offerte|incluse|gratuite)[^)]*\)/g, ' ')
     .replace(/ceinture \w+ (offerte|incluse|gratuite)/g, ' ')
-    .replace(/(with|\+|w\/|free|includes?) (a )?(free )?(white )?belt/g, ' ');
+    .replace(/(with|\+|w\/|free|includes?) (a )?(free )?(white )?belt/g, ' ')
+    .replace(BELT_BUNDLE, ' ');
   const beltish = /\bbelts?\b|\bceintures?\b|\bcintur[oó]n(es)?\b|\bg[uü]rtel\b|\bbelte\b/.test(beltText);
   const giType = /(bjj|jiu.?jitsu|jjb).*(gis?|kimonos?)|^kimonos?$|^gis?$|^kimono \/ (adult|junior|collab)|competition approved|all around bjj|shokunin gi|baseline|suparaito/.test(ty);
-  const giTitle = /\b(gi|gis|kimono|kimonos)\b/.test(tl.replace(/no[- ]?gi|nogi|gi or no/g, ' '));
+  const giTitle = /\b(gi|gis|kimono|kimonos|drakt)\b/.test(tl.replace(/no[- ]?gi|nogi|gi or no/g, ' '));
+  // beltText has the "free belt included" phrases removed, so "Kimono X + Ceinture blanche" stays a gi,
+  // while a real belt that names the gi ("BJJ Gi 2.0 Belt", "Gi / Kimono Gürtel") stays a belt.
   if ((giType || giTitle) && !beltish) {
+    // traditional (Japanese) ju-jitsu uniforms, e.g. adidas J350JJ / J690JJ, are not BJJ gis
+    if (/\bj\d{3}jj\b|ju[- ]?jitsu tradi|traditional ju[- ]?jitsu/.test(tl)) return null;
     if (NOT_APPAREL.test(title)) return null;
     if (/\b(pants?|trousers?|pantalon|jacket only|top only|only|material|fabric|drawstring|lapel|skirt)\b/.test(tl)) return null;
     if (!giTitle && !/(bjj|jiu.?jitsu|jjb|kimono|^gi)/.test(ty)) return null;
@@ -218,7 +225,7 @@ function classify(store, raw) {
 }
 
 function audienceOf(title, sizes) {
-  const t = deaccent(title).toLowerCase().replace(/’/g, "'");
+  const t = deaccent(title).toLowerCase().replace(/[’´`]/g, "'");
   const kid = /\b(kids?|kid's|child(ren)?('s)?|youth|junior|juniors|toddler|boys?|girls?|enfants?|infant|baby|ninos?|ninas?|infantil|kinder|bambin[oi]|barn|dzieci\w*)\b/.test(t);
   if (kid && /\badults?\b/.test(t)) return 'men';
   if (kid) return 'kids';
@@ -262,13 +269,13 @@ export function sizeBucket(cat, s) {
 
 // ---------- model name ----------
 const CATEGORY_WORDS = {
-  gi: /\b(brazilian\s+)?(jiu[- ]?jitsu|jiujitsu|jujutsu|bjj|jjb)(\s+br[ée]silien)?\b|\bkimonos?\b|\bgis?\b|\buniforms?\b|\bsuit\b/gi,
+  gi: /\b(brazilian\s+)?(jiu[- ]?jitsu|jiujitsu|jujutsu|bjj|jjb)(\s+br[ée]silien)?\b|\bkimonos?\b|\bgis?\b|\bdrakt\b|\buniforms?\b|\bsuit\b/gi,
   rashguard: /\b(rash ?guards?|rashguards?|rashie|compression (t-?shirts?|tops?|tshirts?)|t-shirts? de compression|hauts? de compression)\b|\b(bjj|jiu[- ]?jitsu|jjb|grappling)\b/gi,
   shorts: /\b(fight|grappling|mma|bjj|jiu[- ]?jitsu|jjb|training|combat)?\s*\b(fight)?shorts?(\s+de\s+(mma|jjb|grappling|combat))?\b|\b(bjj|jiu[- ]?jitsu)\b/gi,
   spats: /\b(spats?|leggings?|compression (pants?|tights?)|pantalons? de compression|grappling tights?|tights?)\b|\b(bjj|jiu[- ]?jitsu|jjb|grappling)\b/gi,
   belt: /\b(bjj|jiu[- ]?jitsu|jjb|brazilian|br[ée]silien)\b|\bbelts?\b|\bceintures?\b|\bgi\b|\brank(ed)?\b/gi,
 };
-const AUDIENCE_WORDS = /\b(men's|mens|men|homme|hommes|women's|womens|women|woman|ladies|lady|female|femme|femmes|kids'|kids|kid's|children's|children|child|youth|junior|juniors|enfants?|adults'?|adult's|adult|adulte|unisex|boys?|girls?|hombre|mujer|ni[nñ]os?|ni[nñ]as?|infantil|herren|damen|kinder|frauen|uomo|donna|bambin[oi]|herre|dame|barn|m[eę]skie|damskie|dzieci[eę]c[ya]|dla dzieci)(?![\w])/gi;
+const AUDIENCE_WORDS = /\b(men's|mens|men|homme|hommes|women's|womens|women|woman|ladies|lady|female|femme|femmes|kids'|kids|kid's|children's|children|child|youth|junior|juniors|enfants?|adults'?|adult's|adult|adulte|unisex|boys?|girls?|hombre|mujer|ni[nñ]os?|ni[nñ]as?|infantil|herren|damen|kinder|frauen|uomo|donna|bambin[oi]|herre|dame|barn|m[eę]sk(i|a|ie)|damskie|dzieci[eę]c[ya]|dla dzieci)(?![\w])/gi;
 const NOISE = /\b(ibjjf|approved|compliant|legal|new & improved|new|limited edition|edition limit[ée]e|exclusivit[ée]|exclusive|free|sale|presale|pre-order|preorder|\d{4} model|model)\b/gi;
 // Little words of each store language, dropped from model names so "Kimono de BJJ X" matches "X BJJ Gi".
 const STOP = {
@@ -288,7 +295,7 @@ function titleCase(s) {
 }
 
 function parseModel(cat, brand, title, lang) {
-  let t = String(title).replace(/’/g, "'").replace(/[®™]/g, '');
+  let t = String(title).replace(/[’´`]/g, "'").replace(/[®™]/g, '');
   const letters = t.replace(/[^a-zA-Z]/g, '');
   if (letters.length > 3 && letters === letters.toUpperCase()) t = titleCase(t);
   t = t.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ');
@@ -305,12 +312,13 @@ function parseModel(cat, brand, title, lang) {
   t = stripBrand(t, brand);
   t = t.replace(/\b\d{3}\s?(gsm|g\/m2?|g)\b/gi, ' ').replace(NOISE, ' ');
   // "with free white belt" is a bundle detail, not a different gi
-  if (cat === 'gi') t = t.replace(/(\bwith|\bw\/|\+|\bincl\.?|\bincluding)\s+(a\s+)?(free\s+)?(white\s+)?belt\b|\b(free\s+)?(white\s+)?belt\s+(included|incl\.?)/gi, ' ');
+  if (cat === 'gi') t = t.replace(/(\bwith|\bw\/|\+|\bincl\.?|\bincluding)\s+(a\s+)?(free\s+)?(white\s+)?belt\b|\b(free\s+)?(white\s+)?belt\s+(included|incl\.?)/gi, ' ').replace(BELT_BUNDLE, ' ');
   let sleeve = null;
   if (cat === 'rashguard') {
-    if (/long[- ]?sleeves?|manches longues|\bl\/s\b|\bls\b/i.test(t)) sleeve = 'long';
-    else if (/short[- ]?sleeves?|manches courtes|\bs\/s\b|\bss\b/i.test(t)) sleeve = 'short';
-    t = t.replace(/\b(long|short)[- ]?sleeves?d?\b|\bmanches (longues|courtes)\b|\b[ls]\/s\b|\b(ls|ss)\b/gi, ' ');
+    // English, French, Polish ("z długim rękawem") and Norwegian ("langermet")
+    if (/long[- ]?sleeves?|manches longues|\bl\/s\b|\bls\b|d[łl]ugi(m)? r[ęe]kaw|langermet/i.test(t)) sleeve = 'long';
+    else if (/short[- ]?sleeves?|manches courtes|\bs\/s\b|\bss\b|kr[óo]tki(m)? r[ęe]kaw|kortermet/i.test(t)) sleeve = 'short';
+    t = t.replace(/\b(long|short)[- ]?sleeves?d?\b|\bmanches (longues|courtes)\b|\b[ls]\/s\b|\b(ls|ss)\b|(\bz\s+)?(d[łl]ugi|kr[óo]tki)m?\s+r[ęe]kaw(em)?|\b(langermet|kortermet)\b/gi, ' ');
   }
   t = t.replace(AUDIENCE_WORDS, ' ').replace(CATEGORY_WORDS[cat], ' ');
   if (lang && STOP[lang]) t = t.replace(FOREIGN_CAT, ' ').replace(STOP[lang], ' ').replace(STOP[lang], ' ');
@@ -361,7 +369,7 @@ function parseModel(cat, brand, title, lang) {
   // word order differs between stores ("Icon Dual Layer" / "Dual Layer Icon"): the key is the sorted set of words
   let keyText = deaccent(model).toLowerCase();
   if (cat === 'shorts') keyText = keyText.replace(/\bvale[- ]?tudo\b|\bcompression\b/g, ' compression ');
-  const key = [...new Set(keyText.replace(/&/g, ' and ').replace(/[^a-z0-9.]+/g, ' ').replace(/\bv\s(\d)\b/g, 'v$1').trim().split(' '))]
+  const key = [...new Set(keyText.replace(/&/g, ' and ').replace(/[^a-z0-9.]+/g, ' ').replace(/\bv\s(\d)\b/g, 'v$1').replace(/\branked\b/g, 'rank').trim().split(' '))]
     .filter((w) => w && !/^(x|the|and|of)$/.test(w)).sort().join(' ');
   return { model, key, colors, sleeve };
 }
