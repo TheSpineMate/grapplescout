@@ -67,7 +67,9 @@ function imgUrl(src, w) {
 function outLink(l) {
   const tpl = affiliates[l.store]?.linkTemplate;
   if (!tpl) return l.url;
-  return tpl.replace('{url_encoded}', encodeURIComponent(l.url)).replace('{url}', l.url);
+  // "{url}?code=X": when the product URL already has a query string, the template's "?" must become "&".
+  const t = l.url.includes('?') ? tpl.replace('{url}?', '{url}&') : tpl;
+  return t.replace('{url_encoded}', encodeURIComponent(l.url)).replace('{url}', l.url);
 }
 const COLOR_HEX = { white: '#f7f7f4', unbleached: '#e6d9bd', blue: '#2f6fd6', navy: '#1f2a52', black: '#141414', grey: '#8a8d91', green: '#3f7d4a', red: '#c23b3b', pink: '#e58bb0', purple: '#7b4bb7', yellow: '#e6c229', orange: '#e8892b', brown: '#7a4f2a', camo: 'linear-gradient(135deg,#556b2f 0 33%,#8b7d5a 33% 66%,#3b3a2a 66%)' };
 const COLOR_NAME = (c) => c[0].toUpperCase() + c.slice(1);
@@ -528,7 +530,7 @@ function infoPages() {
   const rows = [...catalog.stores].sort((a, b) => Number(ok(b)) - Number(ok(a))).map((s) => {
     const n = products.filter((p) => p.stores.includes(s.id)).length;
     const last = s.fetchedAt || s.lastOk;
-    return `<tr${ok(s) ? '' : ' class="muted"'}><td><a href="https://${h(s.domain)}" target="_blank" rel="nofollow noopener">${h(s.name)}</a></td><td>${h(s.country)}</td><td>${h(s.currency)}</td><td>${ok(s) ? n : '0 (not available today)'}</td><td>${last ? last.slice(0, 10) : '—'}</td></tr>`;
+    return `<tr${ok(s) ? '' : ' class="muted"'}><td><a href="${h(outLink({ store: s.id, url: `https://${s.domain}/` }))}" target="_blank" rel="${affiliates[s.id]?.linkTemplate ? 'sponsored nofollow noopener' : 'nofollow noopener'}">${h(s.name)}</a></td><td>${h(s.country)}</td><td>${h(s.currency)}</td><td>${ok(s) ? n : '0 (not available today)'}</td><td>${last ? last.slice(0, 10) : '—'}</td></tr>`;
   }).join('');
   const down = catalog.stores.filter((s) => !ok(s)).length;
   page('/stores/', layout({ title: `Stores We Track | ${cfg.name}`, desc: `The ${storeCount} BJJ stores whose prices we check every day.`, path: '/stores/', crumbs: [['Home', '/'], ['Stores', '/stores/']], body: `<h1>Stores we track</h1><p class="lead">We read each store's public product catalogue every day and keep the price, stock and sizes of every BJJ gi, rash guard, pair of shorts, spats and belt.${down ? ` ${plural(down, 'store')} could not be read on the last check: ${down === 1 ? 'it is' : 'they are'} shown at the bottom with the date of the last successful check.` : ''}</p><div class="table-wrap"><table class="cmp"><thead><tr><th>Store</th><th>Country</th><th>Currency</th><th>Products</th><th>Last successful check</th></tr></thead><tbody>${rows}</tbody></table></div>` }));
