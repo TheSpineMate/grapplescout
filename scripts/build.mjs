@@ -375,10 +375,14 @@ ${sameBrand.length ? `<h2>More from ${h(p.brand)}</h2>${grid(sameBrand)}` : ''}`
   }];
   const liveStores = new Set(live.map((l) => l.store)).size;
   page(`/p/${p.slug}/`, layout({
+    // A comparison shows its lowest price in US dollars (the same figure as the AggregateOffer), not in the cheapest
+    // store's currency (zloty or kroner mean little to most readers); a single-store page keeps the store's real price.
     title: liveStores > 1
-      ? `${p.title}: Best Price ${fmt(best.price, best.currency)} (${liveStores} stores compared) | ${cfg.name}`
+      ? `${p.title}: from ${fmt(Math.round(p.minUsd))} (${liveStores} stores compared) | ${cfg.name}`
       : `${p.title}: ${fmt(best.price, best.currency)} at ${storeName(best.store)} | ${cfg.name}`,
-    desc: `Compare prices for the ${p.title}. Best price today: ${fmt(best.price, best.currency)} at ${storeName(best.store)}. ${p.colors.length ? 'Colours: ' + p.colors.map(COLOR_NAME).join(', ') + '. ' : ''}Updated daily.`,
+    desc: liveStores > 1
+      ? `Compare prices for the ${p.title} at ${liveStores} stores. Best price today: about ${fmt(Math.round(p.minUsd))} at ${storeName(best.store)}. ${p.colors.length ? 'Colours: ' + p.colors.map(COLOR_NAME).join(', ') + '. ' : ''}Updated daily.`
+      : `Compare prices for the ${p.title}. Best price today: ${fmt(best.price, best.currency)} at ${storeName(best.store)}. ${p.colors.length ? 'Colours: ' + p.colors.map(COLOR_NAME).join(', ') + '. ' : ''}Updated daily.`,
     path: `/p/${p.slug}/`, body, jsonld, ogImage: p.image,
     // A "compare prices" page with a single store in stock is thin content: keep it for visitors, hide it from Google.
     noindex: liveStores < 2,

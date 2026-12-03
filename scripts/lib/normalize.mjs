@@ -111,18 +111,18 @@ const COLOR_DEFS = [
   ['camo', /^(camo|camouflage)$/],
   // English and French, then Spanish, German, Italian, Norwegian and Polish (accents already removed)
   ['unbleached', /^(unbleached|ecru|cream|creme|natural|naturel|bone|offwhite|off-white|ivory|sand|sable|beige|oatmeal|apricot|raw|vanilla|crudo|natur|naturale)$/],
-  ['white', /^(white|blanc|blanche|whiteout|blanco|blanca|weiss|weiß|bianco|bianca|hvit|hvitt|hvite|bialy|biala|biale|bialo)$/],
-  ['black', /^(black|noir|noire|blackout|onyx|blk|negro|negra|schwarz|nero|nera|svart|czarny|czarna|czarne|czarno)$/],
+  ['white', /^(white|blanc|blanche|whiteout|blanco|blanca|weiss|weiß|bianco|bianca|hvit|hvitt|hvite|bialy|biala|biale|bialo|branco|branca)$/],
+  ['black', /^(black|noir|noire|blackout|onyx|blk|negro|negra|schwarz|nero|nera|svart|czarny|czarna|czarne|czarno|preto|preta)$/],
   ['navy', /^(navy|marine|midnight|marino|dunkelblau|granatowy|granatowa|granatowe)$/],
   ['blue', /^(blue|bleu|bleue|royal|cobalt|azul|teal|aqua|turquoise|cyan|sky|ice|babyblue|darkblue|blau|blu|azzurro|bla|niebieski|niebieska|niebieskie|niebiesko)$/],
-  ['grey', /^(grey|gray|gris|grise|charcoal|graphite|slate|silver|argent|ash|steel|anthracite|concrete|cannon|smoke|stone|grau|grigio|gra|szary|szara|szare|szaro|srebrny|srebrna|srebrne)$/],
-  ['green', /^(green|vert|verte|olive|khaki|kaki|military|army|forest|sage|mint|emerald|jade|lime|moss|verde|gruen|grün|grun|oliv|grønn|gronn|zielony|zielona|zielone|oliwkowy|oliwkowa|oliwkowe)$/],
-  ['red', /^(red|rouge|burgundy|maroon|bordeaux|crimson|wine|scarlet|cherry|rojo|roja|rot|rosso|rossa|rød|czerwony|czerwona|czerwone|czerwono)$/],
+  ['grey', /^(grey|gray|gris|grise|charcoal|graphite|slate|silver|argent|ash|steel|anthracite|concrete|cannon|smoke|stone|grau|grigio|gra|szary|szara|szare|szaro|cinza|srebrny|srebrna|srebrne)$/],
+  ['green', /^(green|vert|verte|olive|khaki|kaki|military|army|forest|sage|mint|emerald|jade|lime|moss|verde|gruen|grün|grun|oliv|grønn|gronn|zielony|zielona|zielone|oliwkowy|oliwkowa|oliwkowe|militar|bosque)$/],
+  ['red', /^(red|rouge|burgundy|maroon|bordeaux|crimson|wine|scarlet|cherry|rojo|roja|rot|rosso|rossa|rød|czerwony|czerwona|czerwone|czerwono|vermelho|vermelha)$/],
   ['pink', /^(pink|rose|fuchsia|magenta|coral|guava|peach|salmon|rosa|rozowy|rozowa|rozowe)$/],
-  ['purple', /^(purple|violet|violette|lavender|lilac|plum|mauve|morado|morada|lila|viola|lilla|fioletowy|fioletowa|fioletowe|purpurowy|purpurowa|purpurowe)$/],
-  ['yellow', /^(yellow|jaune|gold|or|dore|mustard|lemon|amarillo|gelb|giallo|gul|zolty|zolta|zolte|zolto)$/],
+  ['purple', /^(purple|violet|violette|lavender|lilac|plum|mauve|morado|morada|lila|viola|lilla|fioletowy|fioletowa|fioletowe|purpurowy|purpurowa|purpurowe|roxo|roxa)$/],
+  ['yellow', /^(yellow|jaune|gold|or|dore|mustard|lemon|amarillo|gelb|giallo|gul|zolty|zolta|zolte|zolto|amarelo|amarela)$/],
   ['orange', /^(orange|rust|copper|mandarine|naranja|arancione|pomaranczowy|pomaranczowa|pomaranczowe)$/],
-  ['brown', /^(brown|marron|tan|mocha|coffee|chocolate|camel|bronze|sandstone|braun|marrone|brun|brazowy|brazowa|brazowe)$/],
+  ['brown', /^(brown|marron|tan|mocha|coffee|chocolate|camel|bronze|sandstone|braun|marrone|brun|brazowy|brazowa|brazowe|marrom)$/],
 ];
 const COLOR_MODIFIER = /^(light|dark|deep|bright|neon|fluo|pastel|heather|matte|clair|fonce|all|triple|and|et|with|on)$/;
 // Unambiguous colour words that may be dropped from anywhere in a model name.
@@ -325,7 +325,8 @@ function parseModel(cat, brand, title, lang) {
   }
   t = t.replace(AUDIENCE_WORDS, ' ').replace(CATEGORY_WORDS[cat], ' ');
   if (lang && STOP[lang]) t = t.replace(FOREIGN_CAT, ' ').replace(STOP[lang], ' ').replace(STOP[lang], ' ');
-  let words = t.replace(/[,:;]+/g, ' ').split(/\s+/).filter((w) => w && !/^['"&+|–—-]+$/.test(w));
+  // a dash glued to the end of a word ("Classic 3.0- Verde Militar") is punctuation, not part of the model
+  let words = t.replace(/[,:;]+/g, ' ').split(/\s+/).map((w) => w.replace(/(\S)[–—-]+$/, '$1')).filter((w) => w && !/^['"&+|–—-]+$/.test(w));
   // Spats are compression by nature. For shorts, "compression" / "vale tudo" marks a different item than the fight shorts
   // of the same name, so it stays in the name (and both spellings become one word in the key, below).
   if (cat === 'spats') words = words.filter((w) => !/^compression$/i.test(w));

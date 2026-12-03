@@ -44,8 +44,10 @@ jobs:
           git config user.email "price-bot@users.noreply.github.com"
           git add data/price-history.json data/rates.json data/store-status.json data/lastmod.json
           git diff --cached --quiet || git commit -m "Daily price update"
-          # main may have moved while prices were being fetched (a push during the run)
-          git pull --rebase origin main
+          # main may have moved during the run (a push, or a queued run that saved its own data first).
+          # These data files are rebuilt from today's fetch, so on a conflict this run's version wins
+          # ("theirs" is the commit being replayed during a rebase).
+          git pull --rebase -X theirs origin main
           git push
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -77,3 +79,9 @@ jobs:
           code=$(curl -s -o response.txt -w "%{http_code}" -X POST -H "Content-Type: application/json; charset=utf-8" --data @indexnow.json https://api.indexnow.org/indexnow)
           echo "IndexNow answered HTTP $code"
           cat response.txt || true
+          urls=$(grep -o '"https://[^"]*"' indexnow.json | grep -vc '\.txt"' || true)
+          if [ "$code" = 200 ] || [ "$code" = 202 ]; then
+            echo "::notice title=IndexNow::HTTP $code for $urls changed pages"
+          else
+            echo "::warning title=IndexNow::HTTP $code for $urls changed pages: $(head -c 300 response.txt)"
+          fi

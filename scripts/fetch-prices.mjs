@@ -30,7 +30,13 @@ async function getRates() {
 }
 
 console.log('Downloading store catalogues…');
+const startedAt = new Date().toISOString();
 const { results, errors } = await downloadAll(stores, { maxAgeHours: useCache ? 12 : 0 });
+// On GitHub, show problem stores as warnings on the run page (readable without signing in, unlike the logs).
+if (process.env.GITHUB_ACTIONS && !useCache) {
+  for (const [id, msg] of Object.entries(errors)) console.log(`::warning title=Store failed::${id}: ${msg}`);
+  for (const [id, r] of Object.entries(results)) if (r.fetchedAt < startedAt) console.log(`::warning title=Store uses a saved copy::${id}: download failed, using the copy from ${r.fetchedAt}`);
+}
 const rates = await getRates();
 const { date: ratesDate, ...rateTable } = rates;
 const { products, stats } = buildCatalog(stores, results, rateTable);
