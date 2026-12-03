@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { downloadAll } from './lib/download.mjs';
 import { buildCatalog } from './lib/normalize.mjs';
+import { cleanHistory } from './lib/history.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const useCache = process.argv.includes('--cache');
@@ -77,7 +78,8 @@ fs.writeFileSync(path.join(root, 'health.json'), JSON.stringify({
 
 // price history: one point per product per day (lowest in-stock price in USD)
 const histFile = path.join(root, 'data/price-history.json');
-const hist = fs.existsSync(histFile) ? JSON.parse(fs.readFileSync(histFile, 'utf8')) : {};
+// cleanHistory drops points older than HISTORY_START, so the bad 28 November fetch can never come back.
+const hist = cleanHistory(fs.existsSync(histFile) ? JSON.parse(fs.readFileSync(histFile, 'utf8')) : {});
 const today = catalog.generatedAt.slice(0, 10);
 for (const p of products) {
   const h = (hist[p.slug] ||= []);

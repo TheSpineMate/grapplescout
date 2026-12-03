@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { CATEGORIES, COLOR_ORDER, slugify } from './lib/normalize.mjs';
 import { collectionsFor } from './lib/collections.mjs';
 import { GUIDES } from './lib/guides.mjs';
+import { cleanHistory } from './lib/history.mjs';
 import { iconPng, iconIco } from './lib/icon.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -13,7 +14,8 @@ const readJson = (f) => JSON.parse(fs.readFileSync(path.join(root, f), 'utf8'));
 const cfg = readJson('site.config.json');
 const catalog = readJson('data/catalog.json');
 const affiliates = readJson('data/affiliates.json').stores || {};
-const history = fs.existsSync(path.join(root, 'data/price-history.json')) ? readJson('data/price-history.json') : {};
+// Never anything older than HISTORY_START (see lib/history.mjs): used by the price chart and the 30-day lowest price.
+const history = cleanHistory(fs.existsSync(path.join(root, 'data/price-history.json')) ? readJson('data/price-history.json') : {});
 const OUT = path.join(root, 'dist');
 const VER = Date.now().toString(36);
 const UPDATED = catalog.generatedAt.slice(0, 10);
