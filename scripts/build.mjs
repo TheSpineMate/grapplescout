@@ -338,6 +338,17 @@ function sparkline(points) {
 <p class="small">Lowest price we have recorded: ${priceUsd(low[1])} on ${low[0]}. Tracking since ${points[0][0]}.</p></div>`;
 }
 
+// "Lowest price in the last 30 days", from our own daily record (lowest in-stock price in USD, one point a day).
+// Shown only with at least 7 days recorded in the window, so the figure means something.
+function lowest30(p) {
+  const from = new Date(Date.parse(UPDATED + 'T00:00:00Z') - 29 * 864e5).toISOString().slice(0, 10);
+  const pts = (history[p.slug] || []).filter(([d]) => d >= from && d <= UPDATED);
+  if (pts.length < 7) return '';
+  const low = pts.reduce((a, b) => (b[1] < a[1] ? b : a));
+  const day = new Date(low[0] + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+  return `<p class="low30">Lowest price in the last 30 days: <strong>${priceUsd(low[1])}</strong> (${low[0] === UPDATED ? 'today' : day}) · Today: ${priceUsd(p.minUsd)}</p>`;
+}
+
 function productPage(p) {
   const C = CATEGORIES[p.cat];
   const live = p.listings.filter((l) => l.inStock);
@@ -373,7 +384,7 @@ function productPage(p) {
 <div class="best-box"><span class="small">Best price today</span><div class="best-price">${priceNative(best.price, best.currency)} <span class="approx"${best.currency === 'USD' ? ' hidden' : ''}>≈ ${priceUsd(best.usd)}</span></div>
 <div class="small">at <strong>${h(storeName(best.store))}</strong>${best.compare ? ` · was ${priceNative(best.compare, best.currency)}` : ''}</div>
 <a class="btn big" href="${h(outLink(best))}" target="_blank" rel="sponsored nofollow noopener">View deal at ${h(storeName(best.store))}</a></div>
-<p>${summary}</p>
+${liveStoreCount(p) >= 2 ? lowest30(p) : ''}<p>${summary}</p>
 <dl class="specs">${specs.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></div></div>
 <h2>Compare prices (${plural(p.listings.length, 'offer')})</h2>
 <div class="table-wrap"><table class="offers"><thead><tr><th>Store</th><th>Colour</th><th>Price</th><th>Sizes in stock</th><th></th></tr></thead><tbody>${rows(live, true)}${rows(out, false)}</tbody></table></div>
