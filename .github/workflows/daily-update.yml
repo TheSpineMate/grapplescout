@@ -4,6 +4,9 @@ on:
   schedule:
     - cron: '0 5 * * *'   # every day at 05:00 UTC
   workflow_dispatch:
+  # Redeploy as soon as code lands on main. Commits made by the bot with GITHUB_TOKEN do not trigger workflows, so no loop.
+  push:
+    branches: [main]
 
 permissions:
   contents: write
