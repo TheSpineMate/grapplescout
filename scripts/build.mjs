@@ -148,9 +148,9 @@ function header() {
 function footer() {
   return `<footer class="site-foot"><div class="wrap foot-grid">
 <div><strong>${h(cfg.name)}</strong><p>${h(cfg.tagline)}. Prices are checked automatically every day. Last update: ${UPDATED_HUMAN}.</p>
-<p class="small">We may earn a commission when you buy through links on this site, at no extra cost to you. It never changes the order of prices: the cheapest in-stock offer is always shown first.</p></div>
+<p class="small">${h(cfg.name)} is reader-supported: some store links are affiliate links, and we may earn a commission at no extra cost to you. It never changes the order of prices: the cheapest in-stock offer is always shown first. <a href="${u('/about/#how-we-make-money')}">How we make money</a> · <a href="${u('/privacy/')}">Privacy</a></p></div>
 <div><strong>Compare</strong>${Object.values(CATEGORIES).map((c) => `<a href="${u('/' + c.slug + '/')}">${h(c.plural)}</a>`).join('')}<a href="${u('/deals/')}">Deals</a></div>
-<div><strong>Learn</strong>${GUIDES.map((g) => `<a href="${u('/guides/' + g.slug + '/')}">${h(g.h1)}</a>`).join('')}<a href="${u('/brands/')}">All brands</a><a href="${u('/stores/')}">Stores we track</a><a href="${u('/about/')}">How we compare</a></div>
+<div><strong>Learn</strong>${GUIDES.map((g) => `<a href="${u('/guides/' + g.slug + '/')}">${h(g.h1)}</a>`).join('')}<a href="${u('/brands/')}">All brands</a><a href="${u('/stores/')}">Stores we track</a><a href="${u('/about/')}">How we compare</a><a href="${u('/privacy/')}">Privacy</a></div>
 </div><div class="wrap small foot-credit">Photos: <a href="https://unsplash.com/?utm_source=${encodeURIComponent(cfg.name)}&amp;utm_medium=referral" target="_blank" rel="noopener">Unsplash</a>. Product images belong to their brands.</div></footer>`;
 }
 // Pages Google should not index (no real comparison yet). They stay reachable for visitors and keep passing links.
@@ -538,7 +538,35 @@ function infoPages() {
 <h2>Where the prices come from</h2><p>Every day we read the public product catalogue of ${storeCount} BJJ brands and retailers. For each product we keep the current price, the regular price when it is on sale, which sizes are in stock, and the colours.</p>
 <h2>How products are matched</h2><p>The same gi is often sold by the brand and by several retailers under slightly different names. We match listings by brand, model, category and cut (men's, women's, kids) so you can see every offer side by side.</p>
 <h2>How offers are ranked</h2><p>The cheapest in-stock offer always comes first. Prices in other currencies are converted with the European Central Bank reference rate of the day (${h(catalog.ratesDate || UPDATED)}). Shipping costs and import taxes are not included, so check the final price on the store's checkout page.</p>
-<h2>How we make money</h2><p>Some links are affiliate links: if you buy after clicking, the store may pay us a commission at no extra cost to you. This never changes the order of offers or which product is shown as cheapest.</p></article>`,
+<h2 id="how-we-make-money">How we make money</h2><p>Some links are affiliate links: if you buy after clicking, the store may pay us a commission at no extra cost to you. This never changes the order of offers or which product is shown as cheapest.</p></article>`,
+  }));
+}
+
+// Privacy policy. Keep it true to the code: no cookies, no analytics, no accounts, no forms; the only browser storage
+// is the chosen currency (localStorage, see src/app.js). Change POLICY_DATE whenever the text changes.
+const POLICY_DATE = 'December 3, 2026';
+function privacyPage() {
+  page('/privacy/', layout({
+    title: `Privacy Policy | ${cfg.name}`,
+    desc: `${cfg.name} uses no cookies, no analytics and no accounts. What happens when you search, filter, and click through to a store.`,
+    path: '/privacy/', crumbs: [['Home', '/'], ['Privacy', '/privacy/']],
+    body: `<article class="prose"><h1>Privacy policy</h1>
+<p class="small">Last updated: ${POLICY_DATE}</p>
+<h2>The short version</h2>
+<p>${h(cfg.name)} has no cookies, no analytics or tracking tools, no advertising scripts, no user accounts and no forms. We do not collect, store or sell personal information about you.</p>
+<h2>Search, filters and currency</h2>
+<p>Search and filters run entirely in your browser: the product list is downloaded as a file and filtered on your device, so what you type is never sent to us. Your filter choices are written into the page address so you can share or bookmark a filtered list.</p>
+<p>The currency you pick (USD, EUR, GBP, CAD or AUD) is remembered in your browser's local storage so the next page opens in the same currency. It stays on your device and is never sent to us. If you never pick one, the currency is guessed from your browser's language setting, also on your device. You can clear it at any time by clearing this site's data in your browser.</p>
+<h2>Hosting</h2>
+<p>The site is a set of static pages hosted on GitHub Pages, a service of GitHub, Inc. Like any web host, GitHub may keep technical logs (such as IP addresses) to run and protect the service. We have no access to those logs. See the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener">GitHub privacy statement</a>.</p>
+<h2>Images from other servers</h2>
+<p>Product photos are loaded from the stores' image servers (Shopify's content delivery network) and the background photos from Unsplash. Your browser requests these images directly, so those services receive the usual technical information a browser sends with any request, such as your IP address and browser type.</p>
+<h2>When you click through to a store</h2>
+<p>Store links take you to the store's own website. Some of them are affiliate links: they carry a code that tells the store you came from ${h(cfg.name)}, so the store may pay us a commission if you buy (<a href="${u('/about/#how-we-make-money')}">how we make money</a>). Once you are on a store's website, that store may set its own cookies, including affiliate tracking cookies, under its own privacy and cookie policy. Affiliate programs may show us anonymous sales reports (such as the order value and our commission), never your name or contact details.</p>
+<h2>Prices</h2>
+<p>Prices, stock and sizes are read from each store's public product catalogue and checked every day. They can change at any time, so the price on the store's checkout page is the one that applies.</p>
+<h2>Changes</h2>
+<p>If this policy changes, the new version will be posted on this page with a new date.</p></article>`,
   }));
 }
 
@@ -595,6 +623,7 @@ dealsPage();
 brandsPages();
 guidePages();
 infoPages();
+privacyPage();
 notFoundPage();
 write('data/search.json', JSON.stringify(products.map((p) => [p.title, p.slug, p.minUsd])));
 const pageUrls = [...written].filter((f) => f.endsWith('index.html')).map((f) => ('/' + f.replace(/index\.html$/, '')).replace(/^\/+/, '/'));
