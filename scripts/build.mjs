@@ -172,7 +172,10 @@ function layout({ title, desc, path: p, body, jsonld = [], crumbs = null, ogImag
   const ld = [...jsonld];
   if (crumbs) ld.push(breadcrumbLd(crumbs));
   if (noindex) noindexPaths.add(p);
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  // Impact (affiliate network) site ownership check: home page only, so the other pages do not change. Impact reads the
+  // "value" attribute, not "content": keep it as given.
+  const verify = p === '/' && cfg.impactVerification ? `<meta name="impact-site-verification" value="${h(cfg.impactVerification)}">` : '';
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${verify}
 <script>document.documentElement.className='js'</script><link rel="preconnect" href="https://images.unsplash.com"><link rel="preconnect" href="https://cdn.shopify.com">
 <title>${h(title)}</title><meta name="description" content="${h(desc)}">${noindex ? '<meta name="robots" content="noindex,follow">' : `<link rel="canonical" href="${abs(p)}">`}
 <meta property="og:site_name" content="${h(cfg.name)}"><meta property="og:title" content="${h(title)}"><meta property="og:description" content="${h(desc)}"><meta property="og:url" content="${abs(p)}"><meta property="og:type" content="website">${ogImage ? `<meta property="og:image" content="${h(imgUrl(ogImage, 1000))}">` : ''}

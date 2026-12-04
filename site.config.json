@@ -5,5 +5,6 @@
   "baseUrl": "https://grapplescout.com",
   "basePath": "",
   "minCollectionSize": 6,
-  "indexNowKey": "e968e45a983dec21309158346fe508ab"
+  "indexNowKey": "e968e45a983dec21309158346fe508ab",
+  "impactVerification": "29f08bab-13c3-4d42-b0a6-25be5919416d"
 }
