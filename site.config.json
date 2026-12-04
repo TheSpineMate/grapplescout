@@ -1,6 +1,7 @@
 {
   "name": "GrappleScout",
   "tagline": "Compare BJJ gi & no-gi gear prices across 70+ stores",
+  "contactEmail": "sunspineia@gmail.com",
   "baseUrl": "https://grapplescout.com",
   "basePath": "",
   "minCollectionSize": 6,

@@ -501,7 +501,7 @@ ${compared.length ? `<h2>Most compared</h2>${grid(compared)}` : ''}
     jsonld: [
       { '@context': 'https://schema.org', '@type': 'WebSite', name: cfg.name, alternateName: 'Grapple Scout', url: abs('/') },
       // The entity behind the site, for search engines and AI answers. sameAs only once real profiles exist.
-      { '@context': 'https://schema.org', '@type': 'Organization', name: cfg.name, url: abs('/'), logo: abs('/logo.png'), description: cfg.tagline },
+      { '@context': 'https://schema.org', '@type': 'Organization', name: cfg.name, url: abs('/'), logo: abs('/logo.png'), description: cfg.tagline, email: cfg.contactEmail },
     ],
   }));
 }
@@ -574,19 +574,23 @@ function infoPages() {
   }).join('');
   const down = catalog.stores.filter((s) => !ok(s)).length;
   page('/stores/', layout({ title: `Stores We Track | ${cfg.name}`, desc: `The ${storeCount} BJJ stores whose prices we check every day.`, path: '/stores/', crumbs: [['Home', '/'], ['Stores', '/stores/']], body: `<h1>Stores we track</h1><p class="lead">We read each store's public product catalogue every day and keep the price, stock and sizes of every BJJ gi, rash guard, pair of shorts, spats and belt.${down ? ` ${plural(down, 'store')} could not be read on the last check: ${down === 1 ? 'it is' : 'they are'} shown at the bottom with the date of the last successful check.` : ''}</p><div class="table-wrap"><table class="cmp"><thead><tr><th>Store</th><th>Country</th><th>Currency</th><th>Products</th><th>Last successful check</th></tr></thead><tbody>${rows}</tbody></table></div>` }));
+  const mailto = `<a href="mailto:${h(cfg.contactEmail)}">${h(cfg.contactEmail)}</a>`;
   page('/about/', layout({
-    title: `How We Compare Prices | ${cfg.name}`, desc: 'How prices are collected, matched and ranked, and how this site is funded.', path: '/about/', crumbs: [['Home', '/'], ['How we compare', '/about/']],
-    body: `<article class="prose"><h1>How we compare prices</h1>
+    title: `About ${cfg.name}: How We Compare Prices`, desc: `Who runs ${cfg.name}, how prices are collected, matched and ranked, how the site is funded, and how to report a wrong price.`, path: '/about/', crumbs: [['Home', '/'], ['About', '/about/']],
+    body: `<article class="prose"><h1>About ${h(cfg.name)}</h1>
+<h2 id="who-we-are">Who we are</h2><p>${h(cfg.name)} is run by the ${h(cfg.name)} team, BJJ practitioners who got tired of opening twenty tabs to find the best price on a gi.</p>
 <h2>Where the prices come from</h2><p>Every day we read the public product catalogue of ${storeCount} BJJ brands and retailers. For each product we keep the current price, the regular price when it is on sale, which sizes are in stock, and the colours.</p>
 <h2>How products are matched</h2><p>The same gi is often sold by the brand and by several retailers under slightly different names. We match listings by brand, model, category and cut (men's, women's, kids) so you can see every offer side by side.</p>
 <h2>How offers are ranked</h2><p>The cheapest in-stock offer always comes first. Prices in other currencies are converted with the European Central Bank reference rate of the day (${h(catalog.ratesDate || UPDATED)}). Shipping costs and import taxes are not included, so check the final price on the store's checkout page.</p>
-<h2 id="how-we-make-money">How we make money</h2><p>Some links are affiliate links: if you buy after clicking, the store may pay us a commission at no extra cost to you. This never changes the order of offers or which product is shown as cheapest.</p></article>`,
+<h2 id="how-we-make-money">How we make money</h2><p>Some links are affiliate links: if you buy after clicking, the store may pay us a commission at no extra cost to you. This never changes the order of offers or which product is shown as cheapest.</p>
+<h2 id="corrections">Spotted a wrong price?</h2><p>Prices change fast and stores sometimes update their catalogue late. If you see a wrong price, a dead link or a product in the wrong place, email us at ${mailto} and we will fix it within 24 hours.</p>
+<h2 id="contact">Contact</h2><p>For any other question, including questions from brands and stores, email us at ${mailto}.</p></article>`,
   }));
 }
 
 // Privacy policy. Keep it true to the code: no cookies, no analytics, no accounts, no forms; the only browser storage
 // is the chosen currency (localStorage, see src/app.js). Change POLICY_DATE whenever the text changes.
-const POLICY_DATE = 'December 3, 2026';
+const POLICY_DATE = 'December 4, 2026';
 function privacyPage() {
   page('/privacy/', layout({
     title: `Privacy Policy | ${cfg.name}`,
@@ -607,6 +611,8 @@ function privacyPage() {
 <p>Store links take you to the store's own website. Some of them are affiliate links: they carry a code that tells the store you came from ${h(cfg.name)}, so the store may pay us a commission if you buy (<a href="${u('/about/#how-we-make-money')}">how we make money</a>). Once you are on a store's website, that store may set its own cookies, including affiliate tracking cookies, under its own privacy and cookie policy. Affiliate programs may show us anonymous sales reports (such as the order value and our commission), never your name or contact details.</p>
 <h2>Prices</h2>
 <p>Prices, stock and sizes are read from each store's public product catalogue and checked every day. They can change at any time, so the price on the store's checkout page is the one that applies.</p>
+<h2>If you email us</h2>
+<p>If you email us (see <a href="${u('/about/#contact')}">Contact</a>), we receive your email address and message and use them only to reply; we do not add you to any list.</p>
 <h2>Changes</h2>
 <p>If this policy changes, the new version will be posted on this page with a new date.</p></article>`,
   }));
