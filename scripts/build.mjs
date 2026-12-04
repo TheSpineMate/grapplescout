@@ -12,6 +12,12 @@ import { iconPng, iconIco } from './lib/icon.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readJson = (f) => JSON.parse(fs.readFileSync(path.join(root, f), 'utf8'));
 const cfg = readJson('site.config.json');
+// Cloudflare Web Analytics: cookieless visit counter, on every page (snippet as given by Cloudflare, keep type="module").
+// The privacy page describes it: change both together.
+if (cfg.cfAnalyticsToken && !/^[0-9a-f]+$/i.test(cfg.cfAnalyticsToken)) throw new Error('cfAnalyticsToken must be hexadecimal');
+const CF_BEACON = cfg.cfAnalyticsToken
+  ? `<!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "${cfg.cfAnalyticsToken}"}'></script><!-- End Cloudflare Web Analytics -->`
+  : '';
 const catalog = readJson('data/catalog.json');
 const affiliates = readJson('data/affiliates.json').stores || {};
 // Never anything older than HISTORY_START (see lib/history.mjs): used by the price chart and the 30-day lowest price.
@@ -32,8 +38,10 @@ function write(rel, content) {
 // Fingerprint of what a page really says, for an honest <lastmod>. Left out: the build date and asset version,
 // the exchange rates, and dollar amounts converted from other currencies (they move every day with the rates).
 // Native store prices stay in (data-amt), so a real price change still counts.
+// The visitor counter (technical, not content) is left out too, so adding or changing it moves no date.
 const pageHash = new Map();
 const fingerprint = (html) => crypto.createHash('sha1').update(html
+  .replace(/<!-- Cloudflare Web Analytics -->.*?<!-- End Cloudflare Web Analytics -->/g, '')
   .replace(new RegExp(VER, 'g'), '').replace(new RegExp(UPDATED, 'g'), '').replace(new RegExp(UPDATED_HUMAN, 'g'), '')
   .replace(/<script>window\.GS=.*?<\/script>/g, '')
   .replace(/data-usd="[^"]*"/g, '').replace(/"(low|high)Price":[\d.]+/g, '').replace(/\$[\d,]+(\.\d+)?/g, '$')).digest('hex').slice(0, 12);
@@ -183,7 +191,7 @@ function layout({ title, desc, path: p, body, jsonld = [], crumbs = null, ogImag
 <link rel="stylesheet" href="${u('/assets/style.css')}?v=${VER}">
 ${ld.map((x) => `<script type="application/ld+json">${JSON.stringify(x).replace(/</g, '\\u003c')}</script>`).join('\n')}
 <script>window.GS=${JSON.stringify({ base: BASE, rates: catalog.rates })}</script>
-</head><body>${header()}<main class="wrap">${crumbs && !crumbsInBanner ? breadcrumbs(crumbs) : ''}${body}</main>${footer()}<script src="${u('/assets/app.js')}?v=${VER}" defer></script></body></html>`;
+</head><body>${header()}<main class="wrap">${crumbs && !crumbsInBanner ? breadcrumbs(crumbs) : ''}${body}</main>${footer()}<script src="${u('/assets/app.js')}?v=${VER}" defer></script>${CF_BEACON}</body></html>`;
 }
 
 // ---------- components ----------
@@ -591,21 +599,24 @@ function infoPages() {
   }));
 }
 
-// Privacy policy. Keep it true to the code: no cookies, no analytics, no accounts, no forms; the only browser storage
-// is the chosen currency (localStorage, see src/app.js). Change POLICY_DATE whenever the text changes.
+// Privacy policy. Keep it true to the code: no cookies, no accounts, no forms, and only the cookieless Cloudflare Web
+// Analytics counter (CF_BEACON); the only browser storage is the chosen currency (localStorage, see src/app.js).
+// Change POLICY_DATE whenever the text changes.
 const POLICY_DATE = 'December 4, 2026';
 function privacyPage() {
   page('/privacy/', layout({
     title: `Privacy Policy | ${cfg.name}`,
-    desc: `${cfg.name} uses no cookies, no analytics and no accounts. What happens when you search, filter, and click through to a store.`,
+    desc: `${cfg.name} uses no cookies and no accounts, and counts visits with a cookieless tool. What happens when you search, filter, and click through to a store.`,
     path: '/privacy/', crumbs: [['Home', '/'], ['Privacy', '/privacy/']],
     body: `<article class="prose"><h1>Privacy policy</h1>
 <p class="small">Last updated: ${POLICY_DATE}</p>
 <h2>The short version</h2>
-<p>${h(cfg.name)} has no cookies, no analytics or tracking tools, no advertising scripts, no user accounts and no forms. We do not collect, store or sell personal information about you.</p>
+<p>${h(cfg.name)} has no cookies, no advertising scripts, no user accounts and no forms. We count visits with Cloudflare Web Analytics, a tool that uses no cookies, does not identify you and does not follow you from one site to another. We do not collect, store or sell personal information about you.</p>
 <h2>Search, filters and currency</h2>
 <p>Search and filters run entirely in your browser: the product list is downloaded as a file and filtered on your device, so what you type is never sent to us. Your filter choices are written into the page address so you can share or bookmark a filtered list.</p>
 <p>The currency you pick (USD, EUR, GBP, CAD or AUD) is remembered in your browser's local storage so the next page opens in the same currency. It stays on your device and is never sent to us. If you never pick one, the currency is guessed from your browser's language setting, also on your device. You can clear it at any time by clearing this site's data in your browser.</p>
+<h2>Visitor statistics</h2>
+<p>To know how many people use the site and which pages are useful, every page loads a small script from Cloudflare Web Analytics, a service of Cloudflare, Inc. When a page opens, Cloudflare receives the usual technical information: the page viewed, the site you came from, your browser and device type, your approximate country and how long the page took to load. The script sets no cookies and stores nothing in your browser. We only see totals, such as the number of visits per page or per country, never individual visitors. See the <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener">Cloudflare privacy policy</a>.</p>
 <h2>Hosting</h2>
 <p>The site is a set of static pages hosted on GitHub Pages, a service of GitHub, Inc. Like any web host, GitHub may keep technical logs (such as IP addresses) to run and protect the service. We have no access to those logs. See the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener">GitHub privacy statement</a>.</p>
 <h2>Images from other servers</h2>
