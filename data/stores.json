@@ -34,7 +34,7 @@
   {"id":"mmafightstore","name":"MMA Fight Store","domain":"mmafightstore.com.au","country":"AU","currency":"AUD","type":"retailer"},
   {"id":"thefightclub","name":"The Fight Club","domain":"thefightclub.com.au","country":"AU","currency":"AUD","type":"retailer"},
   {"id":"kinjisan","name":"Kinji San","domain":"kinjisan.com","country":"US","currency":"USD","type":"retailer"},
-  {"id":"justjits","name":"Just Jits","domain":"www.justjits.com","country":"AU","currency":"AUD","type":"retailer","bjjFocused":true},
+  {"id":"justjits","name":"Just Jits","domain":"www.justjits.com","country":"AU","currency":"AUD","type":"retailer","bjjFocused":true,"skipHandles":"-usa$"},
   {"id":"fightfactory","name":"The Fight Factory","domain":"www.thefightfactory.com.au","country":"AU","currency":"AUD","type":"retailer"},
   {"id":"sambostore","name":"Sambo Store Australasia","domain":"sambostoreaustralasia.com","country":"AU","currency":"AUD","type":"retailer"},
   {"id":"century","name":"Century Martial Arts","domain":"centurymartialarts.com","country":"US","currency":"USD","type":"retailer"},
@@ -70,5 +70,5 @@
   {"id":"vulkan","name":"Vulkan","domain":"vulkanstore.com","country":"US","currency":"USD","type":"brand","brand":"Vulkan","bjjFocused":true},
   {"id":"shogun-au","name":"Shogun Martial Arts","domain":"shogunmartialarts.com.au","country":"AU","currency":"AUD","type":"retailer"},
   {"id":"mmafactory-au","name":"MMA Factory","domain":"mmafactory.com.au","country":"AU","currency":"AUD","type":"retailer"},
-  {"id":"hooks","name":"Hooks","domain":"hooksbrand.com","country":"AU","currency":"AUD","type":"brand","brand":"Hooks","bjjFocused":true}
+  {"id":"hooks","name":"Hooks","domain":"hooksbrand.com","country":"AU","currency":"AUD","type":"brand","brand":"Hooks","bjjFocused":true,"skipHandles":"-usa$"}
 ]

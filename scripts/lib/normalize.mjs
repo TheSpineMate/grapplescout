@@ -412,7 +412,11 @@ export function buildCatalog(stores, rawByStore, rates) {
     const raw = rawByStore[store.id];
     if (!raw) continue;
     let kept = 0;
+    // skipHandles (stores.json): a regular expression on the product handle. Just Jits and Hooks list "-usa" copies of
+    // their products that only open for US visitors (404 elsewhere), so their links would be dead for most readers.
+    const skipHandle = store.skipHandles ? new RegExp(store.skipHandles) : null;
     for (const p of raw.products) {
+      if (skipHandle && skipHandle.test(p.handle || '')) continue;
       if (store.excludeTypes && store.excludeTypes.some((t) => String(p.type || '').toLowerCase() === t.toLowerCase())) continue;
       const cat = classify(store, p);
       if (!cat) continue;
