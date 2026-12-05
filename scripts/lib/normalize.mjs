@@ -177,8 +177,10 @@ const SKIP_TITLE = /\b(camp|immersion|seminar|wholesale|mystery|gift ?card|bundl
 const NOT_APPAREL = /\b(suction|mini gi|bag|backpack|duffel|hoodie|hoody|sweatshirt|crewneck|tee|t-shirt|tshirt|jacket|parka|coat|hat|cap|beanie|sock|socks|towel|wash|soap|tape|mug|bottle|dummy|mat|mats|flag|print|shoes?|slides?|sandal|wallet|robe|poncho|veste|sac|casquette|sweat|doudoune|tag|luggage|ornament|plush|toy|pin|lanyard|necklace|freshener|opener|hanger|detergent|spray)\b/i;
 
 // Outerwear that names a gi ("Venum Attack Urban Gi Down Vest", "Gi Down Jacket"): not a gi, and no category fits it,
-// so it leaves the catalogue. Checked on the product title only (descriptions often say "gi jacket" for the top).
-export const GI_OUTERWEAR = /\b(vest|gilet|puffer|parka|anorak|windbreaker|doudoune|down|jacket|hoodie|hoody|coat)\b/;
+// so it leaves the catalogue. Checked on the product title only (descriptions often say "gi jacket" for the top), and
+// only for products that would otherwise be gis (the gi branch of classify): rash guards like "Fall Down" or a
+// "Compression vest" are classified before and never reach it. "down" counts only as "down vest/jacket/coat".
+export const GI_OUTERWEAR = /\b(vest|gilet|puffer|parka|anorak|windbreaker|doudoune|down (vest|jacket|coat)|jacket|hoodie|hoody|coat)\b/;
 export const isGiOuterwear = (title) => GI_OUTERWEAR.test(deaccent(title).toLowerCase());
 
 // Colour names as shown to visitors. Only ALL-CAPS store labels are rewritten: Combat Arena's
