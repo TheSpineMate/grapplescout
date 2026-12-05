@@ -1,15 +1,24 @@
 name: Daily price update
 
+# What starts a run, and what it does:
+# - schedule and workflow_dispatch: full price fetch of every store, new price-history point, commit of the data
+#   files ("Daily price update"), build, deploy, IndexNow and the daily check.
+#   GitHub's schedule is NOT reliable: runs are often late by hours or skipped (the 05:00 UTC run of 4 Dec 2026 never
+#   started, a 16:17 run started at 23:15). A Cloudflare Worker is the backup: at 04:47 and 16:47 UTC it starts this
+#   workflow with workflow_dispatch, unless a schedule or workflow_dispatch run already started in the last 3 hours.
+#   Two fetches on the same day are safe: the price history keeps one point per product per day (the later run
+#   replaces it), IndexNow only sends pages whose content changed, and the check expects today's date online.
+# - push to main (code changes): build only. No store is downloaded, no price-history point is added and nothing is
+#   committed except the page dates (data/lastmod.json) when a page really changed. The site is rebuilt from the
+#   catalogue of the last healthy fetch, kept in the GitHub Actions cache (key catalog-<run>; the catalogue itself is
+#   not in git, it is 12 MB and changes at every fetch). If no saved catalogue is left (the cache drops entries unused
+#   for 7 days), the push falls back to a full fetch and says so on the run page.
 on:
   schedule:
-    # Twice a day, away from the full hour: GitHub often delays or skips scheduled runs at :00 (the 05:00 UTC run of
-    # 4 Dec 2026 never started). The second run is a backup and keeps prices fresher. Two runs on the same day are safe:
-    # the price history keeps one point per product per day (the later run replaces it), IndexNow only sends pages
-    # whose content changed, and the check expects today's date online either way.
     - cron: '17 4 * * *'    # 04:17 UTC
     - cron: '17 16 * * *'   # 16:17 UTC
   workflow_dispatch:
-  # Redeploy as soon as code lands on main. Commits made by the bot with GITHUB_TOKEN do not trigger workflows, so no loop.
+  # Commits made by the bot with GITHUB_TOKEN do not trigger workflows, so no loop.
   push:
     branches: [main]
 
@@ -22,38 +31,89 @@ concurrency:
   group: daily-update
   cancel-in-progress: false
 
+env:
+  # A fetch is unhealthy when this many stores or more have a problem (failed, saved copy or 0 products, no double
+  # count). One or two stores down on a given day is normal. Used by the check and to decide whether the catalogue
+  # may be reused by code pushes.
+  MAX_PROBLEMS: 4
+  # Below this many products the catalogue is treated as broken and never reused (about 5,800 in December 2026).
+  MIN_PRODUCTS: 3000
+
 jobs:
   update:
     runs-on: ubuntu-latest
     outputs:
+      mode: ${{ steps.mode.outputs.mode }}
       problems: ${{ steps.health.outputs.problems }}
       zero_without_copy: ${{ steps.health.outputs.zero_without_copy }}
-      rates_date: ${{ steps.health.outputs.rates_date }}
-      date: ${{ steps.health.outputs.date }}
+      rates_date: ${{ steps.health.outputs.rates_date || steps.mode.outputs.rates_date }}
+      date: ${{ steps.health.outputs.date || steps.mode.outputs.date }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # Code push: the catalogue of the most recent healthy fetch (the key never matches, restore-keys takes the
+      # newest catalog-* entry). Caches saved by runs on main are readable by every run on main.
+      - name: Saved catalogue (code push only)
+        if: github.event_name == 'push'
+        uses: actions/cache/restore@v4
+        with:
+          path: data/catalog.json
+          key: catalog-none
+          restore-keys: catalog-
+      - name: Choose what this run does
+        id: mode
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          at=""
+          if [ "$EVENT" = push ] && [ -f data/catalog.json ]; then
+            at=$(node -p "require('./data/catalog.json').generatedAt" 2>/dev/null || true)
+          fi
+          if [ -n "$at" ] && [ "$at" != undefined ]; then
+            echo "mode=build" >> "$GITHUB_OUTPUT"
+            echo "date=${at:0:10}" >> "$GITHUB_OUTPUT"
+            echo "rates_date=$(node -p "require('./data/catalog.json').ratesDate")" >> "$GITHUB_OUTPUT"
+            msg="Code push: build only, catalogue from the fetch of ${at:0:10} ${at:11:5} UTC. No store downloaded."
+            echo "::notice title=Run mode::$msg"
+          elif [ "$EVENT" = push ]; then
+            rm -f data/catalog.json
+            echo "mode=fetch" >> "$GITHUB_OUTPUT"
+            msg="Code push: no saved catalogue, full fetch of every store."
+            echo "::warning title=Run mode::$msg"
+          else
+            echo "mode=fetch" >> "$GITHUB_OUTPUT"
+            msg="${EVENT}: full fetch of every store."
+            echo "::notice title=Run mode::$msg"
+          fi
+          echo "## Run mode" >> "$GITHUB_STEP_SUMMARY"
+          echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+
+      # ----- Full fetch (schedule, workflow_dispatch, or a push with no saved catalogue) -----
       # Yesterday's store downloads: used only for a store that fails today, so its pages stay online.
       - uses: actions/cache@v4
+        if: steps.mode.outputs.mode == 'fetch'
         with:
           path: .store-cache
           # v2: copies saved before the currency fix (3 Dec 2026) held USD prices labelled as GBP/AUD/EUR.
           key: stores-v2-${{ github.run_id }}
           restore-keys: stores-v2-
       - name: Fetch prices and build the site
+        if: steps.mode.outputs.mode == 'fetch'
         run: npm run update
         env:
           CW_CACHE_DIR: .store-cache
       # Readable summary on the run page, and the figures the "check" job tests. Never fails the deploy.
       - name: Health summary
         id: health
+        if: steps.mode.outputs.mode == 'fetch'
         continue-on-error: true
         run: node scripts/health-summary.mjs
       # Only small data files are kept in the repository (price history, rates, store status, page dates):
-      # the catalogue is rebuilt from scratch every day.
+      # the catalogue is rebuilt from scratch at every fetch.
       - name: Save price history
+        if: steps.mode.outputs.mode == 'fetch'
         run: |
           git config user.name "price-bot"
           git config user.email "price-bot@users.noreply.github.com"
@@ -64,6 +124,47 @@ jobs:
           # ("theirs" is the commit being replayed during a rebase).
           git pull --rebase -X theirs origin main
           git push
+      # Keep the catalogue for the next code pushes, only when the fetch was healthy: a broken catalogue
+      # must never be reused.
+      - name: Is this catalogue healthy enough to reuse?
+        id: reuse
+        if: steps.mode.outputs.mode == 'fetch'
+        env:
+          PROBLEMS: ${{ steps.health.outputs.problems }}
+          ZERO: ${{ steps.health.outputs.zero_without_copy }}
+          PRODUCTS: ${{ steps.health.outputs.products }}
+        run: |
+          if [ -n "$PROBLEMS" ] && [ "$PROBLEMS" -ge 0 ] && [ "$PROBLEMS" -lt "$MAX_PROBLEMS" ] && [ -z "$ZERO" ] && [ "${PRODUCTS:-0}" -ge "$MIN_PRODUCTS" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+            echo "Catalogue kept for code pushes: ${PRODUCTS} products, ${PROBLEMS} store(s) with a problem." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning title=Saved catalogue::This catalogue is not kept for code pushes (${PROBLEMS:-?} stores with a problem, ${PRODUCTS:-?} products${ZERO:+, 0 products and no copy: $ZERO}). Pushes reuse the previous healthy one."
+          fi
+      - name: Keep the catalogue for code pushes
+        if: steps.reuse.outputs.ok == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: data/catalog.json
+          key: catalog-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # ----- Build only (code push with a saved catalogue) -----
+      - name: Build the site from the saved catalogue
+        if: steps.mode.outputs.mode == 'build'
+        run: npm run build
+      # The build moves a page's date only when its content changed (a code change, not prices). Saving the dates keeps
+      # them honest and stops the next fetch from sending the same pages to IndexNow again.
+      - name: Save page dates
+        if: steps.mode.outputs.mode == 'build'
+        run: |
+          git config user.name "price-bot"
+          git config user.email "price-bot@users.noreply.github.com"
+          git add data/lastmod.json
+          if git diff --cached --quiet; then echo "No page date changed"; exit 0; fi
+          git commit -m "Page dates after a code push"
+          git pull --rebase -X theirs origin main
+          git push
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
@@ -106,9 +207,7 @@ jobs:
     needs: [update, deploy]
     runs-on: ubuntu-latest
     env:
-      # Fail when this many stores or more have a problem (failed, saved copy or 0 products, no double count).
-      # One or two stores down on a given day is normal.
-      MAX_PROBLEMS: 4
+      MODE: ${{ needs.update.outputs.mode }}
       PROBLEMS: ${{ needs.update.outputs.problems }}
       ZERO_WITHOUT_COPY: ${{ needs.update.outputs.zero_without_copy }}
       RATES_DATE: ${{ needs.update.outputs.rates_date }}
@@ -121,26 +220,35 @@ jobs:
           ok() { echo "- ✅ $1" >> "$GITHUB_STEP_SUMMARY"; }
           echo "## Daily check" >> "$GITHUB_STEP_SUMMARY"
           today=$(date -u +%F)
+          # A fetch must put today's date online; a build-only push keeps the date of the fetch it reused.
+          if [ "$MODE" = build ]; then expected="$FETCH_DATE"; else expected="$today"; fi
 
-          # a) too many stores with a problem
-          if [ -z "$PROBLEMS" ] || [ "$PROBLEMS" -lt 0 ]; then err "No health data from the update job"
-          elif [ "$PROBLEMS" -ge "$MAX_PROBLEMS" ]; then err "$PROBLEMS stores have a problem (limit: fewer than $MAX_PROBLEMS). See the summary of the update job."
-          else ok "$PROBLEMS store(s) with a problem (limit: fewer than $MAX_PROBLEMS)"; fi
+          if [ "$MODE" = build ]; then
+            ok "Code push, build only: store checks skipped (no fetch), expected date online $expected"
+            storeinfo="build only"
+          else
+            # a) too many stores with a problem
+            if [ -z "$PROBLEMS" ] || [ "$PROBLEMS" -lt 0 ]; then err "No health data from the update job"
+            elif [ "$PROBLEMS" -ge "$MAX_PROBLEMS" ]; then err "$PROBLEMS stores have a problem (limit: fewer than $MAX_PROBLEMS). See the summary of the update job."
+            else ok "$PROBLEMS store(s) with a problem (limit: fewer than $MAX_PROBLEMS)"; fi
 
-          # b) a store with 0 products and no saved copy disappears from the site
-          if [ -n "$ZERO_WITHOUT_COPY" ]; then err "0 products and no saved copy: $ZERO_WITHOUT_COPY (these stores disappear from the site)"
-          else ok "No store has disappeared from the site"; fi
+            # b) a store with 0 products and no saved copy disappears from the site
+            if [ -n "$ZERO_WITHOUT_COPY" ]; then err "0 products and no saved copy: $ZERO_WITHOUT_COPY (these stores disappear from the site)"
+            else ok "No store has disappeared from the site"; fi
+            storeinfo="$PROBLEMS store(s) with a problem"
+          fi
 
-          # c) the site online shows today's update (GitHub Pages may need a minute after the deploy)
+          # c) the site online shows the expected update (GitHub Pages may need a minute after the deploy)
+          if [ -z "$expected" ]; then err "Expected update date unknown"; fi
           sleep 60
           online=""
           for i in 1 2 3; do
             online=$(curl -s "https://grapplescout.com/llms.txt?check=$(date +%s)" | grep -o 'Last update: [0-9-]*' | cut -d' ' -f3)
-            [ "$online" = "$today" ] && break
+            [ "$online" = "$expected" ] && break
             sleep 60
           done
-          if [ "$online" = "$today" ]; then ok "Site online updated today ($today)"
-          else err "The site online shows the update of '${online:-nothing}', not today ($today)"; fi
+          if [ -n "$expected" ] && [ "$online" = "$expected" ]; then ok "Site online shows the update of $expected"
+          else err "The site online shows the update of '${online:-nothing}', not $expected"; fi
 
           # d) exchange rates older than 4 days (ECB weekends and holidays are fine)
           if [ -z "$RATES_DATE" ]; then err "Exchange rate date unknown"
@@ -150,5 +258,5 @@ jobs:
             else ok "Exchange rates of $RATES_DATE ($age day(s) old)"; fi
           fi
           # One line readable without signing in (the summary above needs a GitHub login).
-          [ $fail = 0 ] && echo "::notice title=Daily check::All good: $PROBLEMS store(s) with a problem, site online updated $online, exchange rates of $RATES_DATE"
+          [ $fail = 0 ] && echo "::notice title=Daily check::All good: $storeinfo, site online updated $online, exchange rates of $RATES_DATE"
           exit $fail

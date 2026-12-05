@@ -34,6 +34,7 @@ Products: ${hj.products.toLocaleString('en-US')} · price listings: ${hj.listing
   out('zero_without_copy', hj.zeroWithoutCopy.join(' '));
   out('rates_date', hj.ratesDate || '');
   out('date', hj.date);
+  out('products', hj.products);
 } catch (e) {
   console.log(`::warning title=Daily check::no health data (${e.message})`);
   out('problems', -1);
