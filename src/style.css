@@ -191,6 +191,8 @@ body { overflow-x: clip; }
 /* "XXL only": the shown price is only for these sizes */
 .few, .best-variant strong { color: var(--sale); font-weight: 700; }
 .best-variant { margin-top: 2px; }
+/* size filter: the price shown is for this size */
+.card-store .in-size { font-weight: 600; color: var(--text); }
 .sw { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(127,127,127,.45); vertical-align: middle; }
 
 /* browse */

@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CATEGORIES, COLOR_ORDER, slugify, cleanColorLabel, isGiOuterwear } from './lib/normalize.mjs';
+import { CATEGORIES, COLOR_ORDER, slugify, cleanColorLabel, isGiOuterwear, sizeBucket } from './lib/normalize.mjs';
 import { collectionsFor } from './lib/collections.mjs';
 import { GUIDES } from './lib/guides.mjs';
 import { cleanHistory } from './lib/history.mjs';
@@ -253,7 +253,21 @@ function compact(p) {
     l: p.attrs.light ? 1 : 0, f: p.attrs.ibjjf ? 1 : 0, w: p.attrs.weave || '', v: p.attrs.sleeve || '', y: p.attrs.style || '',
     // Only when they apply, to keep the file small: the sizes the shown price is for, and "one size left" (not a deal).
     ...(p.fewSizes ? { fz: p.fewSizes.join(', ') } : {}), ...(p.oneSizeDeal ? { o1: 1 } : {}),
+    ...sizeOffers(p),
   };
+}
+
+// Size filter on list pages: for each size group (the filter values), the cheapest in-stock offer that has that size,
+// so a visitor who picks M sees the price of an offer that really has M. Only the sizes whose cheapest offer is not the
+// one shown by default are listed, to keep the file small: zo = {size: [price in USD, store, regular price in USD or 0]}.
+function sizeOffers(p) {
+  const live = p.listings.filter((l) => l.inStock); // cheapest first
+  const zo = {};
+  for (const b of p.buckets) {
+    const l = live.find((x) => x.sizes.some((s) => sizeBucket(p.cat, s) === b));
+    if (l && l !== live[0]) zo[b] = [l.usd, storeName(l.store), l.compare > 0 ? round2((l.usd * l.compare) / l.price) : 0];
+  }
+  return Object.keys(zo).length ? { zo } : {};
 }
 
 function facetBox(name, label, options, type = 'checkbox') {

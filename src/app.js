@@ -175,15 +175,33 @@
     this.setAttribute('aria-expanded', String(open));
   });
 
+  // With a size filter, p.e is the offer shown: the cheapest in-stock offer that has one of the chosen sizes
+  // (see sizeOffers in build.mjs). Without one, p.e is null and the card shows the product's best price.
+  function price(p) { return p.e ? p.e.p : p.p; }
+  function disc(p) { return p.e ? p.e.d : p.d; }
   function card(p) {
+    var e = p.e, pr = price(p), d = disc(p);
     return '<a class="card" href="' + GS.base + '/p/' + p.s + '/"><div class="card-img">' +
       (p.i ? '<img src="' + esc(p.i) + '" alt="' + esc(p.b + ' ' + p.t) + '" loading="lazy" decoding="async" width="400" height="400">' : '') +
-      (p.d >= 5 ? '<span class="badge sale">−' + p.d + '%</span>' : '') +
+      (d >= 5 ? '<span class="badge sale">−' + d + '%</span>' : '') +
       (p.n > 1 ? '<span class="badge multi">' + p.n + ' stores</span>' : '') +
       '</div><div class="card-body"><div class="card-brand">' + esc(p.b) + '</div><div class="card-title">' + esc(p.t) + '</div>' +
       '<div class="card-colors">' + p.c.slice(0, 6).map(function (c) { return '<span class="sw" style="background:' + COLORS[c] + '" title="' + c + '"></span>'; }).join('') + '</div>' +
-      '<div class="card-price"><span class="from">from</span> <span class="pr" data-usd="' + p.p + '">' + usd(p.p) + '</span>' +
-      (p.cp > 0 ? ' <s>' + fmt(p.cp, p.cc) + '</s>' : '') + '</div><div class="card-store">at ' + esc(p.st) + (p.fz ? ' · <span class="few">' + esc(p.fz) + ' only</span>' : '') + '</div></div></a>';
+      '<div class="card-price"><span class="from">from</span> <span class="pr" data-usd="' + pr + '">' + usd(pr) + '</span>' +
+      (e && !e.own ? (e.cu > 0 ? ' <s data-usd="' + e.cu + '">' + usd(e.cu) + '</s>' : '') : (p.cp > 0 ? ' <s>' + fmt(p.cp, p.cc) + '</s>' : '')) +
+      '</div><div class="card-store">at ' + esc(e ? e.st : p.st) +
+      (e ? ' · <span class="in-size">in ' + esc(e.in.join(', ')) + '</span>' : (p.fz ? ' · <span class="few">' + esc(p.fz) + ' only</span>' : '')) + '</div></div></a>';
+  }
+  function sizeOffer(p, zs) {
+    var e = null;
+    zs.forEach(function (z) {
+      if (p.z.indexOf(z) < 0) return;
+      var o = p.zo && p.zo[z];
+      var c = o ? { p: o[0], st: o[1], cu: o[2], d: o[2] > 0 ? Math.round((1 - o[0] / o[2]) * 100) : 0, own: false }
+        : { p: p.p, st: p.st, d: p.d, own: true };
+      if (!e || c.p < e.p) { e = c; e.in = [z]; } else if (c.p === e.p && c.st === e.st) e.in.push(z);
+    });
+    return e;
   }
 
   function readFilters() {
@@ -199,8 +217,9 @@
     return f;
   }
   function match(p, f) {
-    if (p.p > f.pmax && f.pmax < MAX) return false;
-    if (f.sale && (p.d < 5 || p.o1)) return false; // o1: one size left, not a deal
+    if (price(p) > f.pmax && f.pmax < MAX) return false;
+    // o1: one size left, not promoted as a deal, unless the visitor filters on sizes (then it may be their size)
+    if (f.sale && (disc(p) < 5 || (p.o1 && !p.e))) return false;
     if (f.multi && p.n < 2) return false;
     var s = f.sets;
     if (s.a && s.a.indexOf(p.a) < 0) return false;
@@ -215,9 +234,9 @@
   }
   var SORTS = {
     pop: function (a, b) { return b.sc - a.sc; },
-    asc: function (a, b) { return a.p - b.p; },
-    desc: function (a, b) { return b.p - a.p; },
-    disc: function (a, b) { return b.d - a.d || b.sc - a.sc; },
+    asc: function (a, b) { return price(a) - price(b); },
+    desc: function (a, b) { return price(b) - price(a); },
+    disc: function (a, b) { return disc(b) - disc(a) || b.sc - a.sc; },
   };
   function render() {
     grid.innerHTML = list.slice(0, shown).map(card).join('');
@@ -228,6 +247,8 @@
     if (!data) return;
     var f = readFilters();
     rangeOut.textContent = f.pmax >= MAX ? 'Any' : usd(f.pmax);
+    var zs = f.sets.z;
+    data.forEach(function (p) { p.e = zs ? sizeOffer(p, zs) : null; });
     list = data.filter(function (p) { return match(p, f); }).sort(SORTS[sortSel.value] || SORTS.pop);
     if (!keepShown) shown = 48;
     render();
