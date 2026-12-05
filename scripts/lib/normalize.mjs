@@ -176,6 +176,37 @@ const BELT_BUNDLE = /(\bwith|\bw\/|\+|\bincl\.?|\binkl\.?|\bincluding|\bmed|\bco
 const SKIP_TITLE = /\b(camp|immersion|seminar|wholesale|mystery|gift ?card|bundle|starter|kit|pack|patch(es)?|sticker|book|dvd|poster|key ?chain|magnet|startpakke|deposit|custom(izable|ised|ized)?|sample|test product|insurance|shipping protection|route package)\b/i;
 const NOT_APPAREL = /\b(suction|mini gi|bag|backpack|duffel|hoodie|hoody|sweatshirt|crewneck|tee|t-shirt|tshirt|jacket|parka|coat|hat|cap|beanie|sock|socks|towel|wash|soap|tape|mug|bottle|dummy|mat|mats|flag|print|shoes?|slides?|sandal|wallet|robe|poncho|veste|sac|casquette|sweat|doudoune|tag|luggage|ornament|plush|toy|pin|lanyard|necklace|freshener|opener|hanger|detergent|spray)\b/i;
 
+// Outerwear that names a gi ("Venum Attack Urban Gi Down Vest", "Gi Down Jacket"): not a gi, and no category fits it,
+// so it leaves the catalogue. Checked on the product title only (descriptions often say "gi jacket" for the top).
+export const GI_OUTERWEAR = /\b(vest|gilet|puffer|parka|anorak|windbreaker|doudoune|down|jacket|hoodie|hoody|coat)\b/;
+export const isGiOuterwear = (title) => GI_OUTERWEAR.test(deaccent(title).toLowerCase());
+
+// Colour names as shown to visitors. Only ALL-CAPS store labels are rewritten: Combat Arena's
+// "BLACK-GREY-COPPER-109" -> "Black / Grey / Copper", "DEEP-BLACK-DESERT-SAND-617" -> "Deep Black / Desert Sand",
+// Fluory's "GREY+WHITE" -> "Grey / White". Labels already written in mixed case are kept as the store wrote them.
+const COLOR_MODIFIERS = new Set(['deep', 'neon', 'light', 'dark', 'fury', 'desert', 'royal', 'military', 'army', 'matte', 'pale', 'hot', 'baby', 'sky', 'bright', 'electric', 'burnt', 'olive', 'ice', 'midnight']);
+export function cleanColorLabel(raw) {
+  const s = String(raw).split(/ ?- ?ETA| ?\(/i)[0].trim();
+  if (s !== s.toUpperCase() || !/[A-Z]/.test(s)) return s;
+  const noCode = s.replace(/(?<=[A-Z])[-_ ]?\d{2,4}$/, '').trim(); // colour code at the end: "BLACK-001"
+  const parts = noCode.split(/\s*[/+&,]\s*/).flatMap((part) => {
+    if (!part.includes('-')) return [part];
+    // hyphens separate colours, except after a modifier: "DEEP-BLACK" is one colour
+    const groups = [];
+    let cur = [];
+    for (const t of part.split('-').filter(Boolean)) {
+      cur.push(t);
+      if (!COLOR_MODIFIERS.has(t.toLowerCase())) { groups.push(cur.join(' ')); cur = []; }
+    }
+    if (cur.length) groups.push(cur.join(' '));
+    return groups;
+  });
+  // short words that are not colours stay in capitals ("USA")
+  const word = (w) => (w.length <= 3 && !/^(red|tan)$/i.test(w) ? w : w[0] + w.slice(1).toLowerCase());
+  const nice = parts.map((p) => p.trim().split(/\s+/).map(word).join(' ')).filter(Boolean);
+  return [...new Set(nice)].join(' / ') || s;
+}
+
 function classify(store, raw) {
   const title = raw.title || '';
   const tl = deaccent(title).toLowerCase().replace(/’/g, "'");
@@ -219,7 +250,7 @@ function classify(store, raw) {
   if ((giType || giTitle) && !beltish) {
     // traditional (Japanese) ju-jitsu uniforms, e.g. adidas J350JJ / J690JJ, are not BJJ gis
     if (/\bj\d{3}jj\b|ju[- ]?jitsu tradi|traditional ju[- ]?jitsu/.test(tl)) return null;
-    if (NOT_APPAREL.test(title)) return null;
+    if (NOT_APPAREL.test(title) || GI_OUTERWEAR.test(tl)) return null;
     if (/\b(pants?|trousers?|pantalon|spodnie|jacket only|top only|only|material|fabric|drawstring|strings?|lapel|skirt)\b/.test(tl)) return null;
     if (!giTitle && !/(bjj|jiu.?jitsu|jjb|kimono|^gi)/.test(ty)) return null;
     return 'gi';
@@ -459,7 +490,7 @@ export function buildCatalog(stores, rawByStore, rates) {
           store: store.id,
           url: `https://${store.domain}/products/${p.handle}`,
           title: p.title.trim(),
-          colorLabel: colorRaw ? String(colorRaw).split(/ ?- ?ETA| ?\(/i)[0].trim() : (colors.length ? colors.map((c) => c[0].toUpperCase() + c.slice(1)).join(' / ') : ''),
+          colorLabel: colorRaw ? cleanColorLabel(colorRaw) : (colors.length ? colors.map((c) => c[0].toUpperCase() + c.slice(1)).join(' / ') : ''),
           colors,
           price: cheapest.price,
           compare: cheapest.compare > cheapest.price ? cheapest.compare : 0,

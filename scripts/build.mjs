@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CATEGORIES, COLOR_ORDER, slugify } from './lib/normalize.mjs';
+import { CATEGORIES, COLOR_ORDER, slugify, cleanColorLabel, isGiOuterwear } from './lib/normalize.mjs';
 import { collectionsFor } from './lib/collections.mjs';
 import { GUIDES } from './lib/guides.mjs';
 import { cleanHistory } from './lib/history.mjs';
@@ -128,7 +128,10 @@ function banner(ph, inner, crumbs) {
 }
 
 // ---------- data ----------
-const products = catalog.products;
+// A code push reuses the catalogue of the last fetch, made with the rules of that day: apply the newer title and colour
+// rules again here (no effect on a catalogue made with the current rules).
+const products = catalog.products.filter((p) => !(p.cat === 'gi' && p.listings.every((l) => isGiOuterwear(l.title))));
+for (const p of products) for (const l of p.listings) if (l.colorLabel) l.colorLabel = cleanColorLabel(l.colorLabel);
 // The price on cards and in the "Best price" box is the cheapest in-stock offer, which is often one colourway with
 // only one or two sizes left (a clearance), while the other offers have every size. Say which sizes that price is for
 // (fewSizes), and never promote a deal that is down to a single size (oneSizeDeal): it stays on its product page,
