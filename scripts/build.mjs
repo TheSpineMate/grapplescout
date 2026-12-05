@@ -129,6 +129,20 @@ function banner(ph, inner, crumbs) {
 
 // ---------- data ----------
 const products = catalog.products;
+// The price on cards and in the "Best price" box is the cheapest in-stock offer, which is often one colourway with
+// only one or two sizes left (a clearance), while the other offers have every size. Say which sizes that price is for
+// (fewSizes), and never promote a deal that is down to a single size (oneSizeDeal): it stays on its product page,
+// but not on the deals page, the home page, "on sale" lists or "biggest discount" highlights.
+const ONE_SIZE = /^(os|one ?size|taille unique|unique|tu)$/i;
+const offerSizes = (l) => l.sizes.filter((s) => !ONE_SIZE.test(s));
+for (const p of products) {
+  const best = p.listings.find((l) => l.inStock);
+  const sizes = best ? offerSizes(best) : [];
+  p.fewSizes = sizes.length >= 1 && sizes.length <= 2 ? sizes : null;
+  p.oneSizeDeal = sizes.length === 1;
+}
+const fewTag = (p) => (p.fewSizes ? ` · <span class="few">${h(p.fewSizes.join(', '))} only</span>` : '');
+const onlyText = (sizes) => (sizes.length === 1 ? `size ${sizes[0]} only` : `sizes ${sizes.join(' and ')} only`);
 const bySlug = new Map(products.map((p) => [p.slug, p]));
 // A real comparison = a product in stock at 2 or more stores (the same rule that makes a product page indexable).
 const liveStoreCount = (p) => new Set(p.listings.filter((l) => l.inStock).map((l) => l.store)).size;
@@ -202,14 +216,14 @@ function card(p) {
 <div class="card-body"><div class="card-brand">${h(p.brand)}</div><div class="card-title">${h(shortTitle(p))}</div>
 <div class="card-colors">${p.colors.slice(0, 6).map(swatch).join('')}</div>
 <div class="card-price"><span class="from">from</span> ${priceUsd(p.minUsd)}${p.bestCompare > 0 ? ` <s>${priceNative(p.bestCompare, p.bestCurrency)}</s>` : ''}</div>
-<div class="card-store">at ${h(storeName(p.bestStore))}</div></div></a>`;
+<div class="card-store">at ${h(storeName(p.bestStore))}${fewTag(p)}</div></div></a>`;
 }
 const grid = (items) => `<div class="grid">${items.map(card).join('')}</div>`;
 const guideCard = (g) => `<a class="guide-card" href="${u('/guides/' + g.slug + '/')}">${photo(GUIDE_PHOTO[g.slug] || PH.studio, { w: 640, hgt: 360, sizes: '(max-width: 640px) 100vw, 33vw' })}<span class="guide-text"><strong>${h(g.h1)}</strong><span class="small">${h(g.desc)}</span></span></a>`;
 
 function compareTable(items) {
   return `<div class="table-wrap"><table class="cmp"><thead><tr><th>Product</th><th>Lowest price</th><th>Store</th><th>Stores</th><th>Discount</th></tr></thead><tbody>
-${items.map((p) => `<tr><td><a href="${u('/p/' + p.slug + '/')}">${h(p.title)}</a></td><td>${priceUsd(p.minUsd)}</td><td>${h(storeName(p.bestStore))}</td><td>${liveStoreCount(p)}</td><td>${p.discount > 0 ? '−' + p.discount + '%' : '—'}</td></tr>`).join('')}
+${items.map((p) => `<tr><td><a href="${u('/p/' + p.slug + '/')}">${h(p.title)}</a></td><td>${priceUsd(p.minUsd)}</td><td>${h(storeName(p.bestStore))}${fewTag(p)}</td><td>${liveStoreCount(p)}</td><td>${p.discount > 0 ? '−' + p.discount + '%' : '—'}</td></tr>`).join('')}
 </tbody></table></div>`;
 }
 
@@ -217,7 +231,8 @@ function statsFor(items) {
   const prices = items.map((p) => p.minUsd);
   const cheapest = items.reduce((a, b) => (b.minUsd < a.minUsd ? b : a));
   const sale = items.filter((p) => p.discount >= 10);
-  const deal = sale.length ? sale.reduce((a, b) => (b.discount > a.discount ? b : a)) : null;
+  const promo = sale.filter((p) => !p.oneSizeDeal);
+  const deal = promo.length ? promo.reduce((a, b) => (b.discount > a.discount ? b : a)) : null;
   const brandCounts = {};
   for (const p of items) brandCounts[p.brand] = (brandCounts[p.brand] || 0) + 1;
   const brands = Object.entries(brandCounts).sort((a, b) => b[1] - a[1]);
@@ -233,6 +248,8 @@ function compact(p) {
     d: p.discount, n: p.stores.length, i: p.image ? imgUrl(p.image, 400) : '', st: storeName(p.bestStore),
     cp: p.bestCompare || 0, cc: p.bestCurrency, sc: Math.round(score(p) * 10) / 10,
     l: p.attrs.light ? 1 : 0, f: p.attrs.ibjjf ? 1 : 0, w: p.attrs.weave || '', v: p.attrs.sleeve || '', y: p.attrs.style || '',
+    // Only when they apply, to keep the file small: the sizes the shown price is for, and "one size left" (not a deal).
+    ...(p.fewSizes ? { fz: p.fewSizes.join(', ') } : {}), ...(p.oneSizeDeal ? { o1: 1 } : {}),
   };
 }
 
@@ -316,7 +333,7 @@ function collectionPage(col) {
   const ph = col.cat === 'gi' && col.slug.startsWith('women') ? PH.women : col.slug === 'lightweight' || col.slug.startsWith('ibjjf') ? PH.throw : col.cat === 'gi' && col.slug.startsWith('white') ? PH.whiteGis : CAT_PHOTO[col.cat];
   const body = `${banner(ph, `<h1>${h(col.h1)}</h1><p class="banner-lead">${items.length} products from ${plural(st.stores, 'store')}${col.multi ? ` · ${col.multi} compared across 2+ stores` : ''} · from ${priceUsd(st.min)} · updated ${UPDATED_HUMAN}</p>`, crumbs)}
 <p class="lead">${intro}</p>${col.context ? `<p class="context">${h(col.context)}</p>` : ''}
-<div class="picks">${picks.map(([label, p]) => `<a class="pick" href="${u('/p/' + p.slug + '/')}"><span class="pick-label">${label}</span>${p.image ? `<img src="${h(imgUrl(p.image, 160))}" alt="" loading="lazy" width="80" height="80">` : ''}<span class="pick-title">${h(p.title)}</span><span class="pick-price">${priceUsd(p.minUsd)} <small>at ${h(storeName(p.bestStore))}</small></span></a>`).join('')}</div>
+<div class="picks">${picks.map(([label, p]) => `<a class="pick" href="${u('/p/' + p.slug + '/')}"><span class="pick-label">${label}</span>${p.image ? `<img src="${h(imgUrl(p.image, 160))}" alt="" loading="lazy" width="80" height="80">` : ''}<span class="pick-title">${h(p.title)}</span><span class="pick-price">${priceUsd(p.minUsd)} <small>at ${h(storeName(p.bestStore))}${fewTag(p)}</small></span></a>`).join('')}</div>
 ${top.length ? `<h2>Top ${top.length} compared</h2>${compareTable(top)}` : ''}
 <h2>All ${items.length} ${h(lname)}</h2>${grid(items.slice(0, COL_LIMIT))}${items.length > COL_LIMIT ? `<p class="see-all"><a class="btn" href="${u('/' + C.slug + '/')}${col.q ? '?' + h(col.q) : ''}">Browse all ${items.length} with filters</a></p>` : ''}
 <h2>FAQ</h2><div class="faq">${faq.map(([q, a]) => `<details><summary>${h(q)}</summary><p>${h(a)}</p></details>`).join('')}</div>
@@ -379,9 +396,15 @@ function productPage(p) {
     p.attrs.light ? ['Weight class', 'Lightweight'] : null,
     p.attrs.sleeve ? ['Sleeve', p.attrs.sleeve === 'long' ? 'Long sleeve' : 'Short sleeve'] : null,
     p.attrs.style ? ['Style', { standard: 'Grappling shorts', hybrid: 'Hybrid (lined)', compression: 'Compression / vale tudo' }[p.attrs.style]] : null,
-    p.colors.length ? ['Colours', p.colors.map((c) => `${swatch(c)} ${COLOR_NAME(c)}`).join(' &nbsp;')] : null,
-    p.buckets.length ? ['Sizes in stock', sortSizes(p.buckets).join(', ')] : null,
+    // With several offers these are the colours and sizes of all of them together, not of the best price.
+    p.colors.length ? [live.length > 1 ? 'Colours (all offers)' : 'Colours', p.colors.map((c) => `${swatch(c)} ${COLOR_NAME(c)}`).join(' &nbsp;')] : null,
+    p.buckets.length ? [live.length > 1 ? 'Sizes in stock (all offers)' : 'Sizes in stock', sortSizes(p.buckets).join(', ')] : null,
   ].filter(Boolean);
+  // Colour and sizes of the best offer itself, shown with its price.
+  const bestColour = best.colors.length ? best.colors.map(COLOR_NAME).join(' / ') : best.colorLabel || '';
+  const bestSizes = offerSizes(best);
+  const sizesTxt = bestSizes.length > 2 ? `sizes ${bestSizes.slice(0, 14).join(', ')}` : bestSizes.length ? onlyText(bestSizes) : '';
+  const variant = [bestColour ? h(bestColour) : '', bestSizes.length > 2 ? h(sizesTxt) : sizesTxt ? `<strong>${h(sizesTxt)}</strong>` : ''].filter(Boolean).join(' · ');
   const rows = (ls, inStock) => ls.map((l) => `<tr class="${inStock ? '' : 'oos'}${inStock && l === best ? ' best' : ''}">
 <td data-label="Store"><strong>${h(storeName(l.store))}</strong><span class="small">${h(stores[l.store]?.country || '')}</span></td>
 <td data-label="Colour">${l.colors.map(swatch).join('')} ${h(l.colorLabel)}</td>
@@ -391,11 +414,12 @@ function productPage(p) {
   const similar = byCat[p.cat].filter((q) => q.slug !== p.slug && q.audience === p.audience).sort((a, b) => Math.abs(a.minUsd - p.minUsd) - Math.abs(b.minUsd - p.minUsd)).slice(0, 8);
   const sameBrand = byCat[p.cat].filter((q) => q.slug !== p.slug && q.brand === p.brand).slice(0, 4);
   const cols = (memberOf.get(p.slug) || []).slice(0, 12);
-  const summary = `The ${h(p.title)} is listed by ${plural(p.stores.length, 'store')} we track. The best price today is ${priceNative(best.price, best.currency)} at ${h(storeName(best.store))}${savings >= 5 ? `, ${savings}% less than the most expensive in-stock offer` : ''}${p.discount >= 5 ? `, and ${p.discount}% below its regular price` : ''}.`;
+  const summary = `The ${h(p.title)} is listed by ${plural(p.stores.length, 'store')} we track. The best price today is ${priceNative(best.price, best.currency)} at ${h(storeName(best.store))}${p.fewSizes ? ` (${bestColour ? `${h(bestColour)}, ` : ''}${h(onlyText(p.fewSizes))})` : ''}${savings >= 5 ? `, ${savings}% less than the most expensive in-stock offer` : ''}${p.discount >= 5 ? `, and ${p.discount}% below its regular price` : ''}.`;
   const body = `<div class="product"><div class="product-media">${p.image ? `<img src="${h(imgUrl(p.image, 800))}" alt="${h(p.title)}" width="800" height="800">` : ''}</div>
 <div class="product-info"><div class="card-brand">${h(p.brand)}</div><h1>${h(p.title)}</h1>
 <div class="best-box"><span class="small">Best price today</span><div class="best-price">${priceNative(best.price, best.currency)} <span class="approx"${best.currency === 'USD' ? ' hidden' : ''}>≈ ${priceUsd(best.usd)}</span></div>
 <div class="small">at <strong>${h(storeName(best.store))}</strong>${best.compare ? ` · was ${priceNative(best.compare, best.currency)}` : ''}</div>
+${variant ? `<div class="small best-variant">This price: ${variant}</div>` : ''}
 <a class="btn big" href="${h(outLink(best))}" target="_blank" rel="sponsored nofollow noopener">View deal at ${h(storeName(best.store))}</a></div>
 ${liveStoreCount(p) >= 2 ? lowest30(p) : ''}<p>${summary}</p>
 <dl class="specs">${specs.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></div></div>
@@ -462,7 +486,7 @@ function headlineSaving() {
 }
 
 function homePage() {
-  const deals = products.filter((p) => p.discount >= 20 && p.stores.length >= 1).sort((a, b) => score(b) - score(a)).slice(0, 8);
+  const deals = products.filter((p) => p.discount >= 20 && p.stores.length >= 1 && !p.oneSizeDeal).sort((a, b) => score(b) - score(a)).slice(0, 8);
   const compared = [...products].filter((p) => p.stores.length >= 3).sort((a, b) => score(b) - score(a)).slice(0, 8);
   const totalPrices = products.reduce((n, p) => n + p.listings.length, 0);
   const upTo = headlineSaving();
@@ -518,7 +542,7 @@ ${compared.length ? `<h2>Most compared</h2>${grid(compared)}` : ''}
 }
 
 function dealsPage() {
-  const items = products.filter((p) => p.discount >= 15).sort((a, b) => b.discount - a.discount || score(b) - score(a));
+  const items = products.filter((p) => p.discount >= 15 && !p.oneSizeDeal).sort((a, b) => b.discount - a.discount || score(b) - score(a));
   const sections = Object.entries(CATEGORIES).map(([cat, C]) => {
     const it = items.filter((p) => p.cat === cat).slice(0, 12);
     return it.length ? `<h2>${h(C.plural)} on sale <a class="more" href="${u('/' + C.slug + '/on-sale/')}">See all →</a></h2>${grid(it)}` : '';

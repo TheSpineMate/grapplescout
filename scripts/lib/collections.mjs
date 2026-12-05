@@ -75,7 +75,8 @@ export function collectionsFor(cat, products, minSize) {
     add(`under-${cap}`, `${P} Under $${cap}`, (p) => p.minUsd <= cap, { sort: 'price', priceCap: cap, q: `pmax=${cap}&sort=asc` });
     add(`women-under-${cap}`, `Women's ${P} Under $${cap}`, (p) => p.audience === 'women' && p.minUsd <= cap, { sort: 'price', priceCap: cap, q: `a=women&pmax=${cap}&sort=asc` });
   }
-  add('on-sale', `${P} on Sale`, (p) => p.discount >= 10, { sort: 'discount', context: CONTEXT.sale, q: 'sale=1&sort=disc' });
+  // A deal down to one size left is not listed as "on sale" (see oneSizeDeal in build.mjs).
+  add('on-sale', `${P} on Sale`, (p) => p.discount >= 10 && !p.oneSizeDeal, { sort: 'discount', context: CONTEXT.sale, q: 'sale=1&sort=disc' });
 
   if (cat === 'gi') {
     add('lightweight', `Lightweight ${P}`, (p) => p.attrs.light, { context: CONTEXT.light, q: 'x=l' });

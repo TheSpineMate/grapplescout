@@ -183,7 +183,7 @@
       '</div><div class="card-body"><div class="card-brand">' + esc(p.b) + '</div><div class="card-title">' + esc(p.t) + '</div>' +
       '<div class="card-colors">' + p.c.slice(0, 6).map(function (c) { return '<span class="sw" style="background:' + COLORS[c] + '" title="' + c + '"></span>'; }).join('') + '</div>' +
       '<div class="card-price"><span class="from">from</span> <span class="pr" data-usd="' + p.p + '">' + usd(p.p) + '</span>' +
-      (p.cp > 0 ? ' <s>' + fmt(p.cp, p.cc) + '</s>' : '') + '</div><div class="card-store">at ' + esc(p.st) + '</div></div></a>';
+      (p.cp > 0 ? ' <s>' + fmt(p.cp, p.cc) + '</s>' : '') + '</div><div class="card-store">at ' + esc(p.st) + (p.fz ? ' · <span class="few">' + esc(p.fz) + ' only</span>' : '') + '</div></div></a>';
   }
 
   function readFilters() {
@@ -200,7 +200,7 @@
   }
   function match(p, f) {
     if (p.p > f.pmax && f.pmax < MAX) return false;
-    if (f.sale && p.d < 5) return false;
+    if (f.sale && (p.d < 5 || p.o1)) return false; // o1: one size left, not a deal
     if (f.multi && p.n < 2) return false;
     var s = f.sets;
     if (s.a && s.a.indexOf(p.a) < 0) return false;
