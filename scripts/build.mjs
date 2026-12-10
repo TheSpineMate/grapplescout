@@ -92,6 +92,21 @@ const PH = {
   nogiPin: { id: 'photo-1780476870511-3a707d4350d3', alt: 'No-gi grappler controlling his opponent on the mat', pos: '50% 70%' },
 };
 const GUIDE_PHOTO = { 'bjj-gi-size-chart': PH.whiteGis, 'how-to-choose-a-bjj-gi': PH.guard, 'no-gi-gear-guide': PH.nogiPin };
+// Photos behind the home title (Unsplash License), saved in src/img/hero as <name>-1000.webp and <name>-1600.webp.
+// Unsplash ids: throw photo-1659137834052-7360235e9db5, nogi-faceoff photo-1780476870868-d0e04e940c62,
+// gi-roll photo-1747331796135-0e2354a712e4, nogi-arena photo-1780476870579-d34bebf82194.
+const HERO_PHOTOS = [{ name: 'gi-roll', pos: '50% 35%' }, { name: 'nogi-faceoff', pos: '50% 48%' }, { name: 'gi-comp', pos: '50% 30%' }, { name: 'nogi-arena', pos: '45% 60%' }];
+// Decorative (empty alt, aria-hidden, data-ui: not part of the fingerprint). Only the first photo is loaded with the
+// page; src/app.js loads the others afterwards and fades from one to the next.
+function heroMedia() {
+  const img = (ph, i) => {
+    const src = u(`/assets/img/hero/${ph.name}-1600.webp`);
+    const srcset = `${u(`/assets/img/hero/${ph.name}-1000.webp`)} 1000w, ${src} 1600w`;
+    const attrs = i === 0 ? `class="on" src="${src}" srcset="${srcset}" fetchpriority="high"` : `data-src="${src}" data-srcset="${srcset}"`;
+    return `<img ${attrs} sizes="100vw" alt="" width="1600" height="1067" decoding="async" style="object-position:${ph.pos}">`;
+  };
+  return `<div class="hero-media" aria-hidden="true" data-ui>${HERO_PHOTOS.map(img).join('')}</div>`;
+}
 const unsplash = (ph, w) => `https://images.unsplash.com/${ph.id}?auto=format&fit=max&w=${w}&q=65`;
 const photoSrcset = (ph, w) => [480, 800, 1200, 1800, 2400].filter((x) => x <= Math.max(w, 480)).map((x) => `${unsplash(ph, x)} ${x}w`).join(', ');
 function photo(ph, { w, hgt, cls = '', eager = false, sizes = '100vw' }) {
@@ -535,7 +550,7 @@ function homePage() {
   const nogiStats = statsFor(nogi);
   const stat = (n, label) => `<div><strong data-count="${n}">${n.toLocaleString('en-US')}</strong><span>${label}</span></div>`;
   // The hero search box is a second entry to the same search as the header (src/app.js): it holds no text of its own.
-  const body = `<section class="hero">
+  const body = `<section class="hero">${heroMedia()}
 <span class="eyebrow">Prices checked every day · ${storeCount} stores · ${brandList.length} brands</span>
 <h1>Same gi. Different store.<br><span class="hl">Up to ${upTo}% cheaper.</span></h1>
 <p class="hero-lead">We compare ${totalPrices.toLocaleString('en-US')} prices on BJJ gis, rash guards, grappling shorts and spats so you never pay full price for your gear.</p>

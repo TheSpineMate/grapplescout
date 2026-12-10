@@ -126,6 +126,30 @@
     for (var ci = 0; ci < counters.length; ci++) { counters[ci].textContent = '0'; countUp(counters[ci]); }
   }
 
+  // ---------- photos behind the home title ----------
+  // The first photo comes with the page. The others load once the page has loaded, then the photos fade into each
+  // other every 6 seconds. Nothing more is loaded with reduced motion or the browser's data saver.
+  var heroMedia = document.querySelector('.hero-media');
+  var saveData = navigator.connection && navigator.connection.saveData;
+  if (heroMedia && !reduceMotion && !saveData) {
+    window.addEventListener('load', function () {
+      var slides = heroMedia.querySelectorAll('img');
+      for (var si = 1; si < slides.length; si++) {
+        slides[si].srcset = slides[si].getAttribute('data-srcset');
+        slides[si].src = slides[si].getAttribute('data-src');
+      }
+      var cur = 0;
+      setInterval(function () {
+        if (document.hidden) return;
+        var next = (cur + 1) % slides.length;
+        if (!slides[next].complete || !slides[next].naturalWidth) return;
+        slides[cur].classList.remove('on');
+        slides[next].classList.add('on');
+        cur = next;
+      }, 6000);
+    });
+  }
+
   // ---------- category browsing ----------
   var browse = document.getElementById('browse');
   if (!browse) return;
