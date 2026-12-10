@@ -653,7 +653,7 @@ function infoPages() {
 // Privacy policy. Keep it true to the code: no cookies, no accounts, no forms, and only the cookieless Cloudflare Web
 // Analytics counter (CF_BEACON); the only browser storage is the chosen currency (localStorage, see src/app.js).
 // Change POLICY_DATE whenever the text changes.
-const POLICY_DATE = 'December 4, 2026';
+const POLICY_DATE = 'December 10, 2026';
 function privacyPage() {
   page('/privacy/', layout({
     title: `Privacy Policy | ${cfg.name}`,
@@ -671,7 +671,7 @@ function privacyPage() {
 <h2>Hosting</h2>
 <p>The site is a set of static pages hosted on GitHub Pages, a service of GitHub, Inc. Like any web host, GitHub may keep technical logs (such as IP addresses) to run and protect the service. We have no access to those logs. See the <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener">GitHub privacy statement</a>.</p>
 <h2>Images from other servers</h2>
-<p>Product photos are loaded from the stores' image servers (Shopify's content delivery network) and the background photos from Unsplash. Your browser requests these images directly, so those services receive the usual technical information a browser sends with any request, such as your IP address and browser type.</p>
+<p>Product photos are loaded from the stores' image servers (Shopify's content delivery network) and the photos of the buying guides from Unsplash. Your browser requests these images directly, so those services receive the usual technical information a browser sends with any request, such as your IP address and browser type. The fonts are served by ${h(cfg.name)} itself, not by a font service.</p>
 <h2>When you click through to a store</h2>
 <p>Store links take you to the store's own website. Some of them are affiliate links: they carry a code that tells the store you came from ${h(cfg.name)}, so the store may pay us a commission if you buy (<a href="${u('/about/#how-we-make-money')}">how we make money</a>). Once you are on a store's website, that store may set its own cookies, including affiliate tracking cookies, under its own privacy and cookie policy. Affiliate programs may show us anonymous sales reports (such as the order value and our commission), never your name or contact details.</p>
 <h2>Prices</h2>
