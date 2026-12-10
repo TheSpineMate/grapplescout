@@ -45,38 +45,43 @@
   applyCurrency();
 
   // ---------- search ----------
-  var q = document.getElementById('q');
-  var qres = document.getElementById('q-res');
-  var index = null, loading = false, active = -1;
+  // Every .search box (the header one, and the big one on the home page) searches the same product list.
+  var index = null, loading = false, waiting = [];
   function norm(s) { return s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, ''); }
   function loadIndex(cb) {
     if (index) return cb();
+    waiting.push(cb);
     if (loading) return;
     loading = true;
     fetch(GS.base + '/data/search.json').then(function (r) { return r.json(); }).then(function (d) {
       index = d.map(function (x) { return { t: x[0], s: x[1], p: x[2], n: norm(x[0]) }; });
-      cb();
-    }).catch(function () { loading = false; });
+      var w = waiting; waiting = [];
+      w.forEach(function (f) { f(); });
+    }).catch(function () { loading = false; waiting = []; });
   }
   function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
-  function runSearch() {
-    var terms = norm(q.value.trim()).split(/\s+/).filter(Boolean);
-    if (!terms.length) { qres.hidden = true; return; }
-    var hits = [];
-    for (var i = 0; i < index.length && hits.length < 12; i++) {
-      var it = index[i], ok = true;
-      for (var j = 0; j < terms.length; j++) if (it.n.indexOf(terms[j]) < 0) { ok = false; break; }
-      if (ok) hits.push(it);
+  function setupSearch(box) {
+    var q = box.querySelector('input[type=search]');
+    var qres = box.querySelector('.q-res');
+    if (!q || !qres) return;
+    var active = -1;
+    function run() {
+      var terms = norm(q.value.trim()).split(/\s+/).filter(Boolean);
+      if (!terms.length) { qres.hidden = true; return; }
+      var hits = [];
+      for (var i = 0; i < index.length && hits.length < 12; i++) {
+        var it = index[i], ok = true;
+        for (var j = 0; j < terms.length; j++) if (it.n.indexOf(terms[j]) < 0) { ok = false; break; }
+        if (ok) hits.push(it);
+      }
+      active = -1;
+      qres.innerHTML = hits.length ? hits.map(function (h) {
+        return '<a href="' + GS.base + '/p/' + h.s + '/"><span>' + esc(h.t) + '</span><span class="q-price">' + usd(h.p) + '</span></a>';
+      }).join('') : '<a>No product found</a>';
+      qres.hidden = false;
     }
-    active = -1;
-    qres.innerHTML = hits.length ? hits.map(function (h) {
-      return '<a href="' + GS.base + '/p/' + h.s + '/"><span>' + esc(h.t) + '</span><span class="q-price">' + usd(h.p) + '</span></a>';
-    }).join('') : '<a>No product found</a>';
-    qres.hidden = false;
-  }
-  if (q && qres) {
     q.addEventListener('focus', function () { loadIndex(function () {}); });
-    q.addEventListener('input', function () { loadIndex(runSearch); });
+    q.addEventListener('input', function () { loadIndex(run); });
     q.addEventListener('keydown', function (e) {
       var links = qres.querySelectorAll('a[href]');
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -84,13 +89,25 @@
         active = Math.max(0, Math.min(links.length - 1, active + (e.key === 'ArrowDown' ? 1 : -1)));
         for (var i = 0; i < links.length; i++) links[i].classList.toggle('on', i === active);
       } else if (e.key === 'Enter' && links.length) {
+        e.preventDefault();
         location.href = links[Math.max(0, active)].href;
       } else if (e.key === 'Escape') { qres.hidden = true; }
     });
-    document.addEventListener('click', function (e) { if (!e.target.closest('.search')) qres.hidden = true; });
+    // The home page box has a Search button: it opens the first result.
+    if (box.tagName === 'FORM') box.addEventListener('submit', function (e) {
+      e.preventDefault();
+      loadIndex(function () {
+        run();
+        var first = qres.querySelector('a[href]');
+        if (first) location.href = first.href; else q.focus();
+      });
+    });
+    document.addEventListener('click', function (e) { if (!box.contains(e.target)) qres.hidden = true; });
   }
+  var boxes = document.querySelectorAll('.search');
+  for (var bi = 0; bi < boxes.length; bi++) setupSearch(boxes[bi]);
 
-  // ---------- scroll reveal and animated counters ----------
+  // ---------- animated counters (home page) ----------
   var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   function countUp(el) {
     var target = Number(el.getAttribute('data-count'));
@@ -104,56 +121,9 @@
     }
     requestAnimationFrame(step);
   }
-  if (!reduceMotion && 'IntersectionObserver' in window) {
+  if (!reduceMotion) {
     var counters = document.querySelectorAll('[data-count]');
     for (var ci = 0; ci < counters.length; ci++) { counters[ci].textContent = '0'; countUp(counters[ci]); }
-    var targets = document.querySelectorAll('.reveal, main .card, .cat-tile, .guide-card, .pick, main h2, .chips, .table-wrap, .faq');
-    var io = new IntersectionObserver(function (entries) {
-      entries.forEach(function (e) {
-        if (!e.isIntersecting) return;
-        var t = e.target;
-        t.classList.add('in');
-        io.unobserve(t);
-        setTimeout(function () { t.classList.remove('reveal-ready', 'in'); t.style.transitionDelay = ''; }, 1100);
-      });
-    }, { rootMargin: '0px 0px -40px 0px' });
-    var vh = window.innerHeight;
-    for (var ri = 0; ri < targets.length; ri++) {
-      var el = targets[ri];
-      if (el.getBoundingClientRect().top < vh) continue; // already on screen: never hide it
-      var siblings = el.parentNode ? Array.prototype.indexOf.call(el.parentNode.children, el) : 0;
-      el.style.transitionDelay = (siblings % 5) * 70 + 'ms';
-      el.classList.add('reveal-ready');
-      io.observe(el);
-    }
-  }
-
-  // ---------- home hero slideshow ----------
-  // Only the first photo is in the HTML, so it loads first and fast. The other photos are added once the page has
-  // loaded, and the slideshow starts when they are all decoded (no blank slide). Never with reduced motion.
-  var heroMedia = document.querySelector('.hero-media[data-more]');
-  var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (heroMedia && !still) {
-    var startHero = function () {
-      var more;
-      try { more = JSON.parse(heroMedia.getAttribute('data-more')); } catch (e) { return; }
-      var waits = more.map(function (s) {
-        var img = document.createElement('img');
-        img.className = 'hero-slide';
-        img.alt = '';
-        img.width = 2400;
-        img.height = 1600;
-        img.sizes = '100vw';
-        img.srcset = s.srcset;
-        img.src = s.src;
-        if (s.pos) img.style.objectPosition = s.pos;
-        heroMedia.appendChild(img);
-        return img.decode ? img.decode().catch(function () { /* still start */ }) : Promise.resolve();
-      });
-      Promise.all(waits).then(function () { heroMedia.classList.add('play'); });
-    };
-    if (document.readyState === 'complete') startHero();
-    else window.addEventListener('load', startHero);
   }
 
   // ---------- category browsing ----------
@@ -167,6 +137,7 @@
   var range = form.querySelector('input[name=pmax]');
   var rangeOut = document.getElementById('pmax-out');
   var MAX = Number(browse.getAttribute('data-max'));
+  var TYPE = browse.getAttribute('data-type') || '';
   var data = null, shown = 48, list = [];
   var COLORS = { white: '#f7f7f4', unbleached: '#e6d9bd', blue: '#2f6fd6', navy: '#1f2a52', black: '#141414', grey: '#8a8d91', green: '#3f7d4a', red: '#c23b3b', pink: '#e58bb0', purple: '#7b4bb7', yellow: '#e6c229', orange: '#e8892b', brown: '#7a4f2a', camo: 'linear-gradient(135deg,#556b2f 0 33%,#8b7d5a 33% 66%,#3b3a2a 66%)' };
 
@@ -174,6 +145,23 @@
     var open = form.classList.toggle('open');
     this.setAttribute('aria-expanded', String(open));
   });
+  // Filter pills (<details>): one list open at a time, closed by a click elsewhere or Escape.
+  var pills = form.querySelectorAll('details.facet');
+  function closePills(except) { for (var i = 0; i < pills.length; i++) if (pills[i] !== except) pills[i].open = false; }
+  form.addEventListener('toggle', function (e) { if (e.target.open) closePills(e.target); }, true);
+  document.addEventListener('click', function (e) { if (!e.target.closest('details.facet')) closePills(null); });
+  form.addEventListener('keydown', function (e) {
+    var d = e.target.closest && e.target.closest('details.facet');
+    if (e.key === 'Escape' && d && d.open) { d.open = false; d.querySelector('summary').focus(); }
+  });
+  // Each pill shows how many choices are ticked (or the price limit).
+  function markPills(f) {
+    for (var i = 0; i < pills.length; i++) {
+      var d = pills[i], s = d.querySelector('summary');
+      var v = d.getAttribute('data-facet') === 'pmax' ? (f.pmax < MAX ? usd(f.pmax) : '') : String(d.querySelectorAll('input:checked').length || '');
+      if (v) s.setAttribute('data-n', v); else s.removeAttribute('data-n');
+    }
+  }
 
   // With a size filter, p.e is the offer shown: the cheapest in-stock offer that has one of the chosen sizes
   // (see sizeOffers in build.mjs). Without one, p.e is null and the card shows the product's best price.
@@ -184,8 +172,8 @@
     return '<a class="card" href="' + GS.base + '/p/' + p.s + '/"><div class="card-img">' +
       (p.i ? '<img src="' + esc(p.i) + '" alt="' + esc(p.b + ' ' + p.t) + '" loading="lazy" decoding="async" width="400" height="400">' : '') +
       (d >= 5 ? '<span class="badge sale">−' + d + '%</span>' : '') +
-      (p.n > 1 ? '<span class="badge multi">' + p.n + ' stores</span>' : '') +
-      '</div><div class="card-body"><div class="card-brand">' + esc(p.b) + '</div><div class="card-title">' + esc(p.t) + '</div>' +
+      (p.n > 1 ? '<span class="badge multi">' + p.n + ' stores</span>' : '<span class="badge multi single">1 store</span>') +
+      '</div><div class="card-body"><div class="card-brand">' + esc(p.b) + (TYPE ? '<span> · ' + esc(TYPE) + '</span>' : '') + '</div><div class="card-title">' + esc(p.t) + '</div>' +
       '<div class="card-colors">' + p.c.slice(0, 6).map(function (c) { return '<span class="sw" style="background:' + COLORS[c] + '" title="' + c + '"></span>'; }).join('') + '</div>' +
       '<div class="card-price"><span class="from">from</span> <span class="pr" data-usd="' + pr + '">' + usd(pr) + '</span>' +
       (e && !e.own ? (e.cu > 0 ? ' <s data-usd="' + e.cu + '">' + usd(e.cu) + '</s>' : '') : (p.cp > 0 ? ' <s>' + fmt(p.cp, p.cc) + '</s>' : '')) +
@@ -247,6 +235,7 @@
     if (!data) return;
     var f = readFilters();
     rangeOut.textContent = f.pmax >= MAX ? 'Any' : usd(f.pmax);
+    markPills(f);
     var zs = f.sets.z;
     data.forEach(function (p) { p.e = zs ? sizeOffer(p, zs) : null; });
     list = data.filter(function (p) { return match(p, f); }).sort(SORTS[sortSel.value] || SORTS.pop);
