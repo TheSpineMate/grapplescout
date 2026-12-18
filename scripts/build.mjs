@@ -8,6 +8,11 @@ import { GUIDES } from './lib/guides.mjs';
 import { cleanHistory } from './lib/history.mjs';
 import { iconPng, iconIco } from './lib/icon.mjs';
 import { FP_VERSION, makeFingerprint } from './lib/fingerprint.mjs';
+import {
+  dedupAndMergeCatalogProducts,
+  syncRedirectsFile,
+  enforceUniqueIndexedTitles
+} from './lib/dedup-shield.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readJson = (f) => JSON.parse(fs.readFileSync(path.join(root, f), 'utf8'));
@@ -139,8 +144,12 @@ const icon = (name, cls = 'ico') => `<svg class="${cls}" viewBox="0 0 24 24" wid
 // ---------- data ----------
 // A code push reuses the catalogue of the last fetch, made with the rules of that day: apply the newer title and colour
 // rules again here (no effect on a catalogue made with the current rules).
-const products = catalog.products.filter((p) => !(p.cat === 'gi' && p.listings.every((l) => isGiOuterwear(l.title))));
-for (const p of products) for (const l of p.listings) if (l.colorLabel) l.colorLabel = cleanColorLabel(l.colorLabel);
+const preProducts = catalog.products.filter((p) => !(p.cat === 'gi' && p.listings.every((l) => isGiOuterwear(l.title))));
+for (const p of preProducts) for (const l of p.listings) if (l.colorLabel) l.colorLabel = cleanColorLabel(l.colorLabel);
+const dedupRes = dedupAndMergeCatalogProducts(preProducts, 'grapple');
+const products = dedupRes.products;
+const activeSlugsSet = new Set(products.map((p) => p.slug));
+const redirectsMap = syncRedirectsFile(path.join(root, 'data/redirects.json'), dedupRes.newRedirects, activeSlugsSet);
 // The price on cards and in the "Best price" box is the cheapest in-stock offer, which is often one colourway with
 // only one or two sizes left (a clearance), while the other offers have every size. Say which sizes that price is for
 // (fewSizes), and never promote a deal that is down to a single size (oneSizeDeal): it stays on its product page,
@@ -857,8 +866,21 @@ infoPages();
 privacyPage();
 notFoundPage();
 write('data/search.json', JSON.stringify(products.map((p) => [p.title, p.slug, p.minUsd])));
+for (const [oldSlug, targetSlug] of Object.entries(redirectsMap)) {
+  if (!oldSlug || !targetSlug || oldSlug === targetSlug) continue;
+  if (activeSlugsSet.has(oldSlug) || !activeSlugsSet.has(targetSlug)) continue;
+  const oldPath = `/p/${oldSlug}/`;
+  const destPath = `/p/${targetSlug}/`;
+  noindexPaths.add(oldPath);
+  write(path.join(oldPath, 'index.html'), `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex,follow"><link rel="canonical" href="${h(abs(destPath))}"><meta http-equiv="refresh" content="0; url=${h(u(destPath))}"><title>Moved | ${h(cfg.name)}</title><script>location.replace(${JSON.stringify(u(destPath))});</script></head><body><p>Moved to <a href="${h(u(destPath))}">${h(abs(destPath))}</a>.</p></body></html>\n`);
+}
 const pageUrls = [...written].filter((f) => f.endsWith('index.html')).map((f) => ('/' + f.replace(/index\.html$/, '')).replace(/^\/+/, '/'));
-const urls = pageUrls.filter((p) => !noindexPaths.has(p));
+const preUrls = pageUrls.filter((p) => !noindexPaths.has(p));
+const { cleanEntries } = enforceUniqueIndexedTitles({
+  sitemapEntries: preUrls.map((p) => ({ path: p })),
+  outDir: OUT
+});
+const urls = cleanEntries.map((e) => e.path);
 seoFiles(urls);
 
 // remove pages left over from the previous build (products that are no longer sold)

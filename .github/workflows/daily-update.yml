@@ -118,6 +118,7 @@ jobs:
           git config user.name "price-bot"
           git config user.email "price-bot@users.noreply.github.com"
           git add data/price-history.json data/rates.json data/store-status.json data/lastmod.json
+          [ -f data/redirects.json ] && git add data/redirects.json || true
           git diff --cached --quiet || git commit -m "Daily price update"
           # main may have moved during the run (a push, or a queued run that saved its own data first).
           # These data files are rebuilt from today's fetch, so on a conflict this run's version wins
@@ -160,6 +161,7 @@ jobs:
           git config user.name "price-bot"
           git config user.email "price-bot@users.noreply.github.com"
           git add data/lastmod.json
+          [ -f data/redirects.json ] && git add data/redirects.json || true
           if git diff --cached --quiet; then echo "No page date changed"; exit 0; fi
           git commit -m "Page dates after a code push"
           git pull --rebase -X theirs origin main
