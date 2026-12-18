@@ -86,10 +86,10 @@ export function collectionsFor(cat, products, minSize) {
     add('lightweight-under-100', `Lightweight ${P} Under $100`, (p) => p.attrs.light && p.minUsd <= 100, { sort: 'price', context: CONTEXT.light });
     for (const w of ['pearl', 'gold', 'ripstop', 'hemp']) add(`${w}-weave`, `${w[0].toUpperCase() + w.slice(1)} Weave ${P}`, (p) => p.attrs.weave === w, { context: CONTEXT[w], q: `w=${w}` });
     for (const s of GI_SIZES) {
-      add(`size-${s.toLowerCase()}`, `${P} in Size ${s}`, (p) => p.buckets.includes(s) && p.audience !== 'kids', { context: `Every gi on this page is in stock in ${s} (including ${s}L and ${s}H variants) at at least one store.`, q: `z=${s}` });
-      for (const c of ['white', 'blue', 'black']) add(`${c}-${s.toLowerCase()}`, `${COLOR_LABEL[c]} ${CATEGORIES.gi.noun} in Size ${s}`, (p) => p.buckets.includes(s) && p.colors.includes(c) && p.audience !== 'kids', { context: CONTEXT[c], q: `z=${s}&c=${c}` });
+      add(`size-${s.toLowerCase()}`, `${P} in Size ${s}`, (p) => p.buckets.includes(s) && p.audience !== 'kids', { sizeBucket: s, context: `Every gi on this page is in stock in ${s} (including ${s}L and ${s}H variants) at at least one store.`, q: `z=${s}` });
+      for (const c of ['white', 'blue', 'black']) add(`${c}-${s.toLowerCase()}`, `${COLOR_LABEL[c]} ${CATEGORIES.gi.noun} in Size ${s}`, (p) => p.buckets.includes(s) && p.colors.includes(c) && p.audience !== 'kids', { sizeBucket: s, context: CONTEXT[c], q: `z=${s}&c=${c}` });
     }
-    for (const s of WOMEN_SIZES) add(`women-size-${s.toLowerCase()}`, `Women's ${P} in Size ${s}`, (p) => p.audience === 'women' && p.buckets.includes(s), { q: `a=women&z=${s}` });
+    for (const s of WOMEN_SIZES) add(`women-size-${s.toLowerCase()}`, `Women's ${P} in Size ${s}`, (p) => p.audience === 'women' && p.buckets.includes(s), { sizeBucket: s, q: `a=women&z=${s}` });
   }
   if (cat === 'rashguard') {
     for (const sl of ['long', 'short']) {

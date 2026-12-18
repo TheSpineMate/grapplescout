@@ -54,7 +54,8 @@ function fmt(n, cur = 'USD') {
 }
 const priceUsd = (n) => `<span class="pr" data-usd="${n}">${fmt(n)}</span>`;
 const priceNative = (amt, cur) => `<span data-amt="${amt}" data-cur="${cur}">${fmt(amt, cur)}</span>`;
-const stores = Object.fromEntries(catalog.stores.map((s) => [s.id, s]));
+const rawStoresById = Object.fromEntries(readJson('data/stores.json').map((s) => [s.id, s]));
+const stores = Object.fromEntries(catalog.stores.map((s) => [s.id, { ...rawStoresById[s.id], ...s, merchantGroup: rawStoresById[s.id]?.merchantGroup || s.merchantGroup }]));
 const storeName = (id) => stores[id]?.name || id;
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const median = (a) => { const s = [...a].sort((x, y) => x - y); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
@@ -155,21 +156,48 @@ for (const p of products) {
 const fewTag = (p) => (p.fewSizes ? ` · <span class="few">${h(p.fewSizes.join(', '))} only</span>` : '');
 const onlyText = (sizes) => (sizes.length === 1 ? `size ${sizes[0]} only` : `sizes ${sizes.join(' and ')} only`);
 const bySlug = new Map(products.map((p) => [p.slug, p]));
-// A real comparison = a product in stock at 2 or more stores (the same rule that makes a product page indexable).
+// A real comparison = a product in stock at 2 or more independent merchants (sister stores share one merchantGroup).
 const liveStoreCount = (p) => new Set(p.listings.filter((l) => l.inStock).map((l) => l.store)).size;
-const isCompared = (p) => liveStoreCount(p) >= 2;
+const liveMerchantCount = (p) => new Set(p.listings.filter((l) => l.inStock).map((l) => stores[l.store]?.merchantGroup || l.store)).size;
+const isCompared = (p) => liveMerchantCount(p) >= 2;
 // A list page (collection or brand) is indexed only if it holds at least this many real comparisons:
 // a page that only repeats one store's catalogue adds nothing for searchers (thin affiliate content).
 const MIN_COMPARED = 3;
+const jaccardSet = (a, b) => {
+  let inter = 0;
+  for (const x of a) if (b.has(x)) inter++;
+  const union = a.size + b.size - inter;
+  return union === 0 ? 0 : inter / union;
+};
+const brandTotals = new Map();
+for (const p of products) brandTotals.set(p.brand, (brandTotals.get(p.brand) || 0) + 1);
 const byCat = {};
 for (const cat of Object.keys(CATEGORIES)) byCat[cat] = products.filter((p) => p.cat === cat).sort((a, b) => score(b) - score(a));
 const collections = {};
 const allCollections = [];
 for (const cat of Object.keys(CATEGORIES)) {
   collections[cat] = collectionsFor(cat, byCat[cat], cfg.minCollectionSize || 6);
+  const catSet = new Set(byCat[cat].map((p) => p.slug));
+  const acceptedSets = [];
+  for (const c of collections[cat]) {
+    c.multi = c.items.filter(isCompared).length;
+    const cGroups = new Set(c.items.flatMap((p) => p.listings.filter((l) => l.inStock).map((l) => stores[l.store]?.merchantGroup || l.store)));
+    c.indexable = c.multi >= MIN_COMPARED && cGroups.size >= 2;
+    if (c.indexable && c.brand) {
+      const bTot = brandTotals.get(c.brand) || 0;
+      if (bTot >= (cfg.minCollectionSize || 6) && c.items.length / bTot >= 0.8) c.indexable = false;
+    }
+    if (c.indexable) {
+      const colSet = new Set(c.items.map((p) => p.slug));
+      if ((catSet.size >= 12 && jaccardSet(colSet, catSet) >= 0.9) || acceptedSets.some((s) => jaccardSet(colSet, s) >= 0.9)) {
+        c.indexable = false;
+      } else {
+        acceptedSets.push(colSet);
+      }
+    }
+  }
   allCollections.push(...collections[cat]);
 }
-for (const c of allCollections) { c.multi = c.items.filter(isCompared).length; c.indexable = c.multi >= MIN_COMPARED; }
 const collectionPaths = new Set(allCollections.map((c) => c.path));
 const memberOf = new Map(); // product slug -> collections it appears in
 for (const c of allCollections) for (const p of c.items) { if (!memberOf.has(p.slug)) memberOf.set(p.slug, []); memberOf.get(p.slug).push(c); }
@@ -227,16 +255,41 @@ ${ld.map((x) => `<script type="application/ld+json">${JSON.stringify(x).replace(
 
 // ---------- components ----------
 // The type after the brand and the "1 store" pill are for the eye only (data-ui): the page already says both.
-function card(p) {
-  const disc = p.discount >= 5 ? `<span class="badge sale">−${p.discount}%</span>` : '';
+function bestForSizeBucket(p, bucket) {
+  if (!bucket) return null;
+  let bestHit = null;
+  for (const l of p.listings) {
+    if (!l.inStock) continue;
+    if (Array.isArray(l.sv) && l.sv.length) {
+      for (const v of l.sv) {
+        if (v[0] === bucket && (!bestHit || v[3] < bestHit.usd)) {
+          bestHit = { price: v[2], usd: v[3], store: l.store, compare: v[4], currency: l.currency };
+        }
+      }
+    } else if (l.sizes.some((s) => (sizeBucket(p.cat, s) || s) === bucket)) {
+      if (!bestHit || l.usd < bestHit.usd) {
+        bestHit = { price: l.price, usd: l.usd, store: l.store, compare: l.compare || 0, currency: l.currency };
+      }
+    }
+  }
+  return bestHit;
+}
+function card(p, targetBucket = null) {
+  const szHit = bestForSizeBucket(p, targetBucket);
+  const shownUsd = szHit ? szHit.usd : p.minUsd;
+  const shownStore = szHit ? szHit.store : p.bestStore;
+  const shownCmp = szHit ? szHit.compare : p.bestCompare;
+  const shownCur = szHit ? szHit.currency : p.bestCurrency;
+  const discPct = szHit ? (szHit.compare > 0 && szHit.usd > 0 ? p.discount : 0) : p.discount;
+  const disc = discPct >= 5 ? `<span class="badge sale">−${discPct}%</span>` : '';
   const many = p.stores.length > 1 ? `<span class="badge multi">${p.stores.length} stores</span>` : '<span class="badge multi single" data-ui>1 store</span>';
   return `<a class="card" href="${u('/p/' + p.slug + '/')}"><div class="card-img">${p.image ? `<img src="${h(imgUrl(p.image, 400))}" alt="${h(p.title)}" loading="lazy" decoding="async" width="400" height="400">` : ''}${disc}${many}</div>
 <div class="card-body"><div class="card-brand">${h(p.brand)}<span data-ui> · ${h(CATEGORIES[p.cat].noun)}</span></div><div class="card-title">${h(shortTitle(p))}</div>
 <div class="card-colors">${p.colors.slice(0, 6).map(swatch).join('')}</div>
-<div class="card-price"><span class="from">from</span> ${priceUsd(p.minUsd)}${p.bestCompare > 0 ? ` <s>${priceNative(p.bestCompare, p.bestCurrency)}</s>` : ''}</div>
-<div class="card-store">at ${h(storeName(p.bestStore))}${fewTag(p)}</div></div></a>`;
+<div class="card-price"><span class="from">from</span> ${priceUsd(shownUsd)}${shownCmp > 0 ? ` <s>${priceNative(shownCmp, shownCur)}</s>` : ''}</div>
+<div class="card-store">at ${h(storeName(shownStore))}${szHit ? ` · <span class="in-size">in ${h(targetBucket)}</span>` : fewTag(p)}</div></div></a>`;
 }
-const grid = (items) => `<div class="grid">${items.map(card).join('')}</div>`;
+const grid = (items, targetBucket = null) => `<div class="grid"${targetBucket ? ` data-preset-size="${h(targetBucket)}"` : ''}>${items.map((it) => card(it, targetBucket)).join('')}</div>`;
 const guideCard = (g) => `<a class="guide-card" href="${u('/guides/' + g.slug + '/')}">${photo(GUIDE_PHOTO[g.slug] || PH.studio, { w: 640, hgt: 360, sizes: '(max-width: 640px) 100vw, 33vw' })}<span class="guide-text"><strong>${h(g.h1)}</strong><span class="small">${h(g.desc)}</span></span></a>`;
 
 function compareTable(items) {
@@ -338,7 +391,14 @@ ${facets}<button class="btn ghost" type="button" id="reset">Reset filters</butto
 // ---------- collection pages ----------
 function collectionPage(col) {
   const C = CATEGORIES[col.cat];
-  let items = [...col.items];
+  let items = col.sizeBucket
+    ? col.items.map((p) => {
+      const szHit = bestForSizeBucket(p, col.sizeBucket);
+      if (!szHit) return p;
+      const szDisc = szHit.compare > szHit.price ? Math.round((1 - szHit.price / szHit.compare) * 100) : 0;
+      return { ...p, minUsd: szHit.usd, bestStore: szHit.store, bestCompare: szHit.compare, bestCurrency: szHit.currency, discount: szDisc, fewSizes: null };
+    })
+    : [...col.items];
   if (col.sort === 'price') items.sort((a, b) => a.minUsd - b.minUsd);
   else if (col.sort === 'discount') items.sort((a, b) => b.discount - a.discount);
   const st = statsFor(items);
@@ -366,7 +426,7 @@ function collectionPage(col) {
 <p class="lead">${intro}</p>${col.context ? `<p class="context">${h(col.context)}</p>` : ''}
 <div class="picks">${picks.map(([label, p]) => `<a class="pick" href="${u('/p/' + p.slug + '/')}"><span class="pick-label">${label}</span>${p.image ? `<img src="${h(imgUrl(p.image, 160))}" alt="" loading="lazy" width="80" height="80">` : ''}<span class="pick-title">${h(p.title)}</span><span class="pick-price">${priceUsd(p.minUsd)} <small>at ${h(storeName(p.bestStore))}${fewTag(p)}</small></span></a>`).join('')}</div>
 ${top.length ? `<h2>Top ${top.length} compared</h2>${compareTable(top)}` : ''}
-<h2>All ${items.length} ${h(lname)}</h2>${grid(items.slice(0, COL_LIMIT))}${items.length > COL_LIMIT ? `<p class="see-all"><a class="btn" href="${u('/' + C.slug + '/')}${col.q ? '?' + h(col.q) : ''}">Browse all ${items.length} with filters</a></p>` : ''}
+<h2>All ${items.length} ${h(lname)}</h2>${grid(items.slice(0, COL_LIMIT), col.sizeBucket || null)}${items.length > COL_LIMIT ? `<p class="see-all"><a class="btn" href="${u('/' + C.slug + '/')}${col.q ? '?' + h(col.q) : ''}">Browse all ${items.length} with filters</a></p>` : ''}
 <h2>FAQ</h2><div class="faq">${faq.map(([q, a]) => `<details><summary>${h(q)}</summary><p>${h(a)}</p></details>`).join('')}</div>
 ${related.length ? `<h2>Related</h2><div class="chips">${related.map((c) => `<a class="chip" href="${u(c.path)}">${h(c.h1)}</a>`).join('')}</div>` : ''}`;
   const jsonld = [
@@ -436,20 +496,35 @@ function productPage(p) {
   const bestSizes = offerSizes(best);
   const sizesTxt = bestSizes.length > 2 ? `sizes ${bestSizes.slice(0, 14).join(', ')}` : bestSizes.length ? onlyText(bestSizes) : '';
   const variant = [bestColour ? h(bestColour) : '', bestSizes.length > 2 ? h(sizesTxt) : sizesTxt ? `<strong>${h(sizesTxt)}</strong>` : ''].filter(Boolean).join(' · ');
-  const rows = (ls, inStock) => ls.map((l) => `<tr class="${inStock ? '' : 'oos'}${inStock && l === best ? ' best' : ''}">
+  const rowVarsFor = (l) => {
+    if (Array.isArray(l.sv) && l.sv.length) {
+      return l.sv.map((v) => [v[0], v[1], v[2], v[3], v[4], outLink({ store: l.store, url: v[5] || l.url })]);
+    }
+    return l.sizes.map((sz) => [sizeBucket(p.cat, sz) || sz, sz, l.price, l.usd, l.compare || 0, outLink(l)]);
+  };
+  const rows = (ls, inStock) => ls.map((l) => `<tr class="${inStock ? '' : 'oos'}${inStock && l === best ? ' best' : ''}" data-offer-row data-instock="${inStock ? '1' : '0'}" data-store-name="${h(storeName(l.store))}" data-store-cur="${h(l.currency)}" data-colors="${h(l.colors.join(','))}" data-def-nat="${l.price}" data-def-usd="${l.usd}" data-def-cmp="${l.compare || 0}" data-def-url="${h(outLink(l))}" data-def-color="${h(l.colorLabel || '')}" data-def-sizes="${h(l.sizes.slice(0, 14).join(' · '))}" data-variants="${h(JSON.stringify(inStock ? rowVarsFor(l) : []))}">
 <td data-label="Store"><strong>${h(storeName(l.store))}</strong><span class="small">${h(stores[l.store]?.country || '')}</span></td>
 <td data-label="Colour">${l.colors.map(swatch).join('')} ${h(l.colorLabel)}</td>
-<td data-label="Price"><strong>${priceNative(l.price, l.currency)}</strong>${l.compare ? ` <s>${priceNative(l.compare, l.currency)}</s>` : ''}<span class="approx small"${l.currency === 'USD' ? ' hidden' : ''}>≈ ${priceUsd(l.usd)}</span></td>
-<td data-label="Sizes" class="small">${inStock ? h(l.sizes.slice(0, 14).join(' · ')) || '—' : 'Out of stock'}</td>
-<td><a class="btn${inStock && l === best ? '' : ' ghost'}" href="${h(outLink(l))}" target="_blank" rel="sponsored nofollow noopener">${inStock ? 'View deal' : 'Check'}</a></td></tr>`).join('');
+<td data-label="Price" data-row-price><strong data-amt="${l.price}" data-cur="${h(l.currency)}">${fmt(l.price, l.currency)}</strong>${l.compare ? ` <s data-amt="${l.compare}" data-cur="${h(l.currency)}">${fmt(l.compare, l.currency)}</s>` : ''}<span class="approx small"${l.currency === 'USD' ? ' hidden' : ''}>≈ ${priceUsd(l.usd)}</span></td>
+<td data-label="Sizes" class="small" data-row-sizes>${inStock ? h(l.sizes.slice(0, 14).join(' · ')) || '—' : 'Out of stock'}</td>
+<td><a class="btn${inStock && l === best ? '' : ' ghost'}" data-row-deal href="${h(outLink(l))}" target="_blank" rel="sponsored nofollow noopener">${inStock ? 'View deal' : 'Check'}</a></td></tr>`).join('');
   const similar = byCat[p.cat].filter((q) => q.slug !== p.slug && q.audience === p.audience).sort((a, b) => Math.abs(a.minUsd - p.minUsd) - Math.abs(b.minUsd - p.minUsd)).slice(0, 8);
   const sameBrand = byCat[p.cat].filter((q) => q.slug !== p.slug && q.brand === p.brand).slice(0, 4);
   const cols = (memberOf.get(p.slug) || []).slice(0, 12);
   const summary = `The ${h(p.title)} is listed by ${plural(p.stores.length, 'store')} we track. The best price today is ${priceNative(best.price, best.currency)} at ${h(storeName(best.store))}${p.fewSizes ? ` (${bestColour ? `${h(bestColour)}, ` : ''}${h(onlyText(p.fewSizes))})` : ''}${savings >= 5 ? `, ${savings}% less than the most expensive in-stock offer` : ''}${p.discount >= 5 ? `, and ${p.discount}% below its regular price` : ''}.`;
   const liveStores = liveStoreCount(p);
+  const liveMerchants = liveMerchantCount(p);
+  const isIndexablePdp = liveMerchants >= 2;
+  const sortedBuckets = sortSizes(p.buckets);
+  const pdpSizePills = sortedBuckets.length > 1
+    ? `<div class="pdp-filter-row" data-ui><span class="pdp-filter-lbl">Size in stock:</span><button type="button" class="pdp-pill on" data-pdp-size="all">All sizes</button>${sortedBuckets.map((b) => `<button type="button" class="pdp-pill" data-pdp-size="${h(b)}">${h(b)}</button>`).join('')}</div>`
+    : '';
+  const pdpColorPills = p.colors.length > 1
+    ? `<div class="pdp-filter-row" data-ui><span class="pdp-filter-lbl">Colour:</span><button type="button" class="pdp-pill on" data-pdp-color="all">All colours</button>${p.colors.map((c) => `<button type="button" class="pdp-pill" data-pdp-color="${h(c)}">${swatch(c)} ${h(COLOR_NAME(c))}</button>`).join('')}</div>`
+    : '';
   // Short facts under the title and the low/high bar repeat, for the eye, what the page says below (data-ui).
   const facts = [
-    liveStores >= 2 ? [`${liveStores} stores compared`, 'good'] : [`${plural(liveStores, 'store')} in stock`, ''],
+    isIndexablePdp ? [`${liveStores} stores compared`, 'good'] : [`${plural(liveStores, 'store')} in stock`, ''],
     [{ men: 'Men / unisex', women: 'Women', kids: 'Kids' }[p.audience], ''],
     p.attrs.weave ? [`${COLOR_NAME(p.attrs.weave)} weave`, ''] : null,
     p.attrs.gsm ? [`${p.attrs.gsm} gsm`, ''] : null,
@@ -463,42 +538,45 @@ function productPage(p) {
   const body = `<div class="product"><div class="product-media">${p.image ? `<img src="${h(imgUrl(p.image, 800))}" alt="${h(p.title)}" width="800" height="800">` : ''}</div>
 <div class="product-info"><div class="card-brand">${h(p.brand)}<span data-ui> · ${h(C.plural)}</span></div><h1>${h(p.title)}</h1>
 <div class="facts" data-ui>${facts.map(([t, cls]) => `<span class="fact${cls ? ' ' + cls : ''}">${h(t)}</span>`).join('')}</div>
-<div class="best-box"><span class="small best-label">Best price today</span><div class="best-price">${priceNative(best.price, best.currency)} <span class="approx"${best.currency === 'USD' ? ' hidden' : ''}>≈ ${priceUsd(best.usd)}</span></div>
-<div class="small">at <strong>${h(storeName(best.store))}</strong>${best.compare ? ` · was ${priceNative(best.compare, best.currency)}` : ''}</div>
-${variant ? `<div class="small best-variant">This price: ${variant}</div>` : ''}
-<a class="btn big" href="${h(outLink(best))}" target="_blank" rel="sponsored nofollow noopener">View deal at ${h(storeName(best.store))}</a></div>
-${rangeBar}${liveStores >= 2 ? lowest30(p) : ''}<p class="summary">${summary}</p>
+<div class="best-box"><span class="small best-label" id="best-label">Best price today</span><div class="best-price" id="best-price">${priceNative(best.price, best.currency)} <span class="approx"${best.currency === 'USD' ? ' hidden' : ''}>≈ ${priceUsd(best.usd)}</span></div>
+<div class="small" id="best-store">at <strong>${h(storeName(best.store))}</strong>${best.compare ? ` · was ${priceNative(best.compare, best.currency)}` : ''}</div>
+<div class="small best-variant" id="best-variant" data-def-variant="${h(variant)}"${variant ? '' : ' hidden'}>${variant ? `This price: ${variant}` : ''}</div>
+<a class="btn big" id="best-cta" href="${h(outLink(best))}" target="_blank" rel="sponsored nofollow noopener">View deal at ${h(storeName(best.store))}</a></div>
+${rangeBar}${isIndexablePdp ? lowest30(p) : ''}<p class="summary">${summary}</p>
 <dl class="specs">${specs.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></div></div>
 <section class="offers-card"><h2>Compare prices (${plural(p.listings.length, 'offer')})</h2>
-<div class="table-wrap"><table class="offers"><thead><tr><th>Store</th><th>Colour</th><th>Price</th><th>Sizes in stock</th><th><span class="sr" data-ui>Link</span></th></tr></thead><tbody>${rows(live, true)}${rows(out, false)}</tbody></table></div>
+${pdpSizePills || pdpColorPills ? `<div class="pdp-filters" data-pdp-filters>${pdpSizePills}${pdpColorPills}</div>` : ''}
+<div class="table-wrap"><table class="offers"><thead><tr><th>Store</th><th>Colour</th><th>Price</th><th>Sizes in stock</th><th><span class="sr" data-ui>Link</span></th></tr></thead><tbody id="offers-tbody">${rows(live, true)}${rows(out, false)}<tr id="offers-empty" hidden><td colspan="5" class="small">No store currently has that exact size and colour combination in stock. <button type="button" class="pdp-pill" id="pdp-reset">Show all offers</button></td></tr></tbody></table></div>
 <p class="small muted">Prices as listed by each store on ${UPDATED_HUMAN}, before shipping and local taxes. Converted prices are approximate.</p></section>
 ${sparkline(history[p.slug])}
 ${cols.length ? `<h2>Compare with</h2><div class="chips">${cols.map((c) => `<a class="chip" href="${u(c.path)}">${h(c.h1)}</a>`).join('')}</div>` : ''}
 ${similar.length ? `<h2>Similar price</h2>${grid(similar)}` : ''}
 ${sameBrand.length ? `<h2>More from ${h(p.brand)}</h2>${grid(sameBrand)}` : ''}`;
-  const jsonld = [{
-    '@context': 'https://schema.org', '@type': 'Product', name: p.title, brand: { '@type': 'Brand', name: p.brand }, image: p.image ? [imgUrl(p.image, 800)] : undefined,
-    category: C.plural,
-    // One price range across all stores (Google's markup for comparison pages), in US dollars like the rest of the site:
-    // the stores sell in several currencies, and a list of offers in mixed currencies cannot be read as a range.
+  const pdpDesc = isIndexablePdp
+    ? `Compare prices for the ${p.title} at ${liveStores} stores. Best price today: about ${fmt(Math.round(p.minUsd))} at ${storeName(best.store)}. ${p.colors.length ? 'Colours: ' + p.colors.map(COLOR_NAME).join(', ') + '. ' : ''}Updated daily.`
+    : `Compare prices for the ${p.title}. Best price today: ${fmt(best.price, best.currency)} at ${storeName(best.store)}. ${p.colors.length ? 'Colours: ' + p.colors.map(COLOR_NAME).join(', ') + '. ' : ''}Updated daily.`;
+  const jsonld = isIndexablePdp ? [{
+    '@context': 'https://schema.org', '@type': 'Product', name: p.title, sku: p.slug, description: pdpDesc,
+    brand: { '@type': 'Brand', name: p.brand }, image: p.image ? [imgUrl(p.image, 800)] : undefined,
+    category: C.plural, url: abs(`/p/${p.slug}/`),
     offers: {
       '@type': 'AggregateOffer', priceCurrency: 'USD',
       lowPrice: round2(Math.min(...live.map((l) => l.usd))), highPrice: round2(Math.max(...live.map((l) => l.usd))),
       offerCount: live.length, availability: 'https://schema.org/InStock', url: abs(`/p/${p.slug}/`),
+      offers: live.slice(0, 15).map((l) => ({
+        '@type': 'Offer', price: round2(l.price), priceCurrency: l.currency,
+        availability: 'https://schema.org/InStock', url: outLink(l),
+        seller: { '@type': 'Organization', name: storeName(l.store) },
+      })),
     },
-  }];
+  }] : [];
   page(`/p/${p.slug}/`, layout({
-    // A comparison shows its lowest price in US dollars (the same figure as the AggregateOffer), not in the cheapest
-    // store's currency (zloty or kroner mean little to most readers); a single-store page keeps the store's real price.
-    title: liveStores > 1
+    title: isIndexablePdp
       ? `${p.title}: from ${fmt(Math.round(p.minUsd))} (${liveStores} stores compared) | ${cfg.name}`
       : `${p.title}: ${fmt(best.price, best.currency)} at ${storeName(best.store)} | ${cfg.name}`,
-    desc: liveStores > 1
-      ? `Compare prices for the ${p.title} at ${liveStores} stores. Best price today: about ${fmt(Math.round(p.minUsd))} at ${storeName(best.store)}. ${p.colors.length ? 'Colours: ' + p.colors.map(COLOR_NAME).join(', ') + '. ' : ''}Updated daily.`
-      : `Compare prices for the ${p.title}. Best price today: ${fmt(best.price, best.currency)} at ${storeName(best.store)}. ${p.colors.length ? 'Colours: ' + p.colors.map(COLOR_NAME).join(', ') + '. ' : ''}Updated daily.`,
+    desc: pdpDesc,
     path: `/p/${p.slug}/`, body, jsonld, ogImage: p.image,
-    // A "compare prices" page with a single store in stock is thin content: keep it for visitors, hide it from Google.
-    noindex: liveStores < 2,
+    noindex: !isIndexablePdp,
     crumbs: [['Home', '/'], [C.plural, `/${C.slug}/`], [p.title, `/p/${p.slug}/`]],
   }));
 }
@@ -576,7 +654,7 @@ ${compared.length ? `<h2>Most compared</h2>${grid(compared)}` : ''}
     desc: `Compare prices on ${products.length.toLocaleString('en-US')} BJJ gis, rash guards, grappling shorts, spats and belts from ${storeCount} stores. Updated daily.`,
     path: '/', body,
     jsonld: [
-      { '@context': 'https://schema.org', '@type': 'WebSite', name: cfg.name, alternateName: 'Grapple Scout', url: abs('/') },
+      { '@context': 'https://schema.org', '@type': 'WebSite', name: cfg.name, alternateName: 'Grapple Scout', url: abs('/'), inLanguage: 'en', potentialAction: { '@type': 'SearchAction', target: `${abs('/gis/')}?q={search_term_string}`, 'query-input': 'required name=search_term_string' } },
       // The entity behind the site, for search engines and AI answers. sameAs only once real profiles exist.
       { '@context': 'https://schema.org', '@type': 'Organization', name: cfg.name, url: abs('/'), logo: abs('/logo.png'), description: cfg.tagline, email: cfg.contactEmail },
     ],
@@ -738,10 +816,22 @@ function seoFiles(urls) {
     fs.writeFileSync(path.join(root, 'indexnow.json'), JSON.stringify({ host, key: cfg.indexNowKey, keyLocation: abs(`/${cfg.indexNowKey}.txt`), urlList: changed.slice(0, 10000).map(abs) }));
     console.log(`IndexNow: ${changed.length} changed indexable pages`);
   }
-  write('robots.txt', `User-agent: *\nAllow: /\n\nSitemap: ${abs('/sitemap.xml')}\n`);
-  const cats = Object.entries(CATEGORIES).map(([cat, C]) => `- [${C.plural}](${abs('/' + C.slug + '/')}): ${byCat[cat].length} products tracked, ${byCat[cat].filter(isCompared).length} compared across 2+ stores`).join('\n');
-  const cols = allCollections.filter((c) => !c.brand && c.indexable).slice(0, 80).map((c) => `- [${c.h1}](${abs(c.path)}): ${c.multi} compared across 2+ stores, from ${Math.min(...c.items.map((p) => p.minUsd))}`).join('\n');
-  write('llms.txt', `# ${cfg.name}\n\n> ${cfg.tagline}. Daily price comparison of Brazilian jiu-jitsu (BJJ) gis, rash guards, grappling shorts, spats and belts from ${storeCount} online stores. Last update: ${UPDATED}.\n\n## Categories\n${cats}\n\n## Guides\n${GUIDES.map((g) => `- [${g.h1}](${abs('/guides/' + g.slug + '/')}): ${g.desc}`).join('\n')}\n\n## Popular comparisons\n${cols}\n`);
+  const robotsTxt = [
+    'User-agent: *', 'Allow: /', '',
+    'User-agent: Googlebot', 'Allow: /', '',
+    'User-agent: Bingbot', 'Allow: /', '',
+    'User-agent: OAI-SearchBot', 'Allow: /', '',
+    'User-agent: ChatGPT-User', 'Allow: /', '',
+    'User-agent: GPTBot', 'Allow: /', '',
+    'User-agent: PerplexityBot', 'Allow: /', '',
+    'User-agent: ClaudeBot', 'Allow: /', '',
+    `Sitemap: ${abs('/sitemap.xml')}`, '',
+  ].join('\n');
+  write('robots.txt', robotsTxt);
+  const cats = Object.entries(CATEGORIES).map(([cat, C]) => `- [${C.plural}](${abs('/' + C.slug + '/')}): ${byCat[cat].length} products tracked, ${byCat[cat].filter(isCompared).length} compared across 2+ independent stores`).join('\n');
+  const topBrandLines = Object.entries(products.reduce((m, p) => ((m[p.brand] = (m[p.brand] || 0) + (isCompared(p) ? 1 : 0)), m), {})).filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1]).slice(0, 20).map(([b, n]) => `- [${b}](${abs('/brands/' + slugify(b) + '/')}): ${n} products compared across 2+ independent stores`).join('\n');
+  const cols = allCollections.filter((c) => !c.brand && c.indexable).slice(0, 80).map((c) => `- [${c.h1}](${abs(c.path)}): ${c.multi} compared across 2+ stores, from $${Math.min(...c.items.map((p) => p.minUsd))}`).join('\n');
+  write('llms.txt', `# ${cfg.name}\n\n> ${cfg.tagline}. Twice-daily price comparison of Brazilian jiu-jitsu (BJJ) gis, rash guards, grappling shorts, spats and belts from ${storeCount} online stores, with direct variant-level size links. Last update: ${UPDATED}.\n\n## Categories\n${cats}\n\n## Top Brands\n${topBrandLines}\n\n## Guides\n${GUIDES.map((g) => `- [${g.h1}](${abs('/guides/' + g.slug + '/')}): ${g.desc}`).join('\n')}\n\n## Popular comparisons\n${cols}\n`);
 }
 
 // ---------- assets ----------

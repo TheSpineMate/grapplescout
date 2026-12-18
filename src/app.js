@@ -150,6 +150,168 @@
     });
   }
 
+  // ---------- product page size & colour filter + preset-size handoff ----------
+  function getSess(k) { try { return sessionStorage.getItem(k) || ''; } catch (e) { return ''; } }
+  function setSess(k, v) { try { if (v) sessionStorage.setItem(k, v); else sessionStorage.removeItem(k); } catch (e) { /* ignore */ } }
+
+  var presetGrids = document.querySelectorAll('.grid[data-preset-size]');
+  for (var pg = 0; pg < presetGrids.length; pg++) {
+    presetGrids[pg].addEventListener('click', function (e) {
+      if (e.target.closest('a.card')) setSess('gs_pref_size', this.getAttribute('data-preset-size') || '');
+    });
+  }
+
+  var pdpTbody = document.getElementById('offers-tbody');
+  var pdpFilters = document.querySelector('[data-pdp-filters]');
+  if (pdpTbody) {
+    var selSize = 'all', selColor = 'all';
+    var bLabel = document.getElementById('best-label');
+    var bPrice = document.getElementById('best-price');
+    var bStore = document.getElementById('best-store');
+    var bVariant = document.getElementById('best-variant');
+    var bCta = document.getElementById('best-cta');
+    var emptyTr = document.getElementById('offers-empty');
+
+    function applyPdpFilters() {
+      var rows = Array.prototype.slice.call(pdpTbody.querySelectorAll('tr[data-offer-row]'));
+      var vis = 0;
+      rows.forEach(function (r) {
+        var inSt = r.getAttribute('data-instock') === '1';
+        var curCode = r.getAttribute('data-store-cur') || 'USD';
+        var rColors = (r.getAttribute('data-colors') || '').split(',').filter(Boolean);
+        if (selColor !== 'all' && rColors.indexOf(selColor) < 0) {
+          r.hidden = true; r.dataset.sortStk = '-1'; return;
+        }
+        var nat = Number(r.getAttribute('data-def-nat'));
+        var uVal = Number(r.getAttribute('data-def-usd'));
+        var cmp = Number(r.getAttribute('data-def-cmp') || '0');
+        var url = r.getAttribute('data-def-url') || '';
+        var szText = r.getAttribute('data-def-sizes') || '';
+        var cLabel = r.getAttribute('data-def-color') || '';
+
+        if (selSize !== 'all') {
+          if (!inSt) { r.hidden = true; r.dataset.sortStk = '-1'; return; }
+          var vars = [];
+          try { vars = JSON.parse(r.getAttribute('data-variants') || '[]'); } catch (e) { vars = []; }
+          var hits = vars.filter(function (v) { return v[0] === selSize || v[1] === selSize; });
+          if (!hits.length) { r.hidden = true; r.dataset.sortStk = '-1'; return; }
+          hits.sort(function (a, b) { return a[3] - b[3]; });
+          var bestV = hits[0];
+          nat = bestV[2]; uVal = bestV[3]; cmp = bestV[4] || 0; url = bestV[5] || url;
+          var exactSzs = [];
+          hits.forEach(function (hv) { if (hv[1] && exactSzs.indexOf(hv[1]) < 0) exactSzs.push(hv[1]); });
+          szText = exactSzs.join(' · ') || selSize;
+        }
+
+        r.hidden = false;
+        if (inSt) vis++;
+        r.dataset.sortStk = inSt ? '1' : '0';
+        r.dataset.sortUsd = String(uVal);
+        r.dataset.actNat = String(nat);
+        r.dataset.actUsd = String(uVal);
+        r.dataset.actCmp = String(cmp);
+        r.dataset.actUrl = url;
+        r.dataset.actSz = szText;
+        r.dataset.actCol = cLabel;
+
+        var pCell = r.querySelector('[data-row-price]');
+        if (pCell) {
+          pCell.innerHTML = '<strong data-amt="' + nat + '" data-cur="' + esc(curCode) + '">' + fmt(nat, curCode) + '</strong>' +
+            (cmp > nat ? ' <s data-amt="' + cmp + '" data-cur="' + esc(curCode) + '">' + fmt(cmp, curCode) + '</s>' : '') +
+            '<span class="approx small"' + (curCode === cur ? ' hidden' : '') + '>≈ <span class="pr" data-usd="' + uVal + '">' + usd(uVal) + '</span></span>';
+        }
+        var zCell = r.querySelector('[data-row-sizes]');
+        if (zCell) zCell.textContent = inSt ? (szText || '—') : 'Out of stock';
+        var dBtn = r.querySelector('[data-row-deal]');
+        if (dBtn) dBtn.href = url;
+      });
+
+      rows.sort(function (a, b) {
+        return (Number(b.dataset.sortStk || 0) - Number(a.dataset.sortStk || 0)) || (Number(a.dataset.sortUsd || 999999) - Number(b.dataset.sortUsd || 999999));
+      });
+      rows.forEach(function (r) { pdpTbody.appendChild(r); });
+      if (emptyTr) { emptyTr.hidden = vis > 0; pdpTbody.appendChild(emptyTr); }
+
+      var win = null;
+      rows.forEach(function (r) {
+        r.classList.remove('best');
+        var dBtn = r.querySelector('[data-row-deal]');
+        if (!r.hidden && r.dataset.sortStk === '1' && !win) {
+          r.classList.add('best');
+          if (dBtn) dBtn.classList.remove('ghost');
+          win = r;
+        } else if (dBtn && r.getAttribute('data-instock') === '1') {
+          dBtn.classList.add('ghost');
+        }
+      });
+
+      if (win && bPrice && bStore && bCta && bLabel) {
+        var sName = win.getAttribute('data-store-name') || 'Store';
+        var sCur = win.getAttribute('data-store-cur') || 'USD';
+        var wNat = Number(win.dataset.actNat);
+        var wUsd = Number(win.dataset.actUsd);
+        var wCmp = Number(win.dataset.actCmp || '0');
+        bLabel.textContent = selSize !== 'all' || selColor !== 'all'
+          ? 'Best price for selected filter (' + vis + (vis === 1 ? ' offer' : ' offers') + ')'
+          : 'Best price today';
+        bPrice.innerHTML = '<span data-amt="' + wNat + '" data-cur="' + esc(sCur) + '">' + fmt(wNat, sCur) + '</span> <span class="approx"' + (sCur === cur ? ' hidden' : '') + '>≈ <span class="pr" data-usd="' + wUsd + '">' + usd(wUsd) + '</span></span>';
+        bStore.innerHTML = 'at <strong>' + esc(sName) + '</strong>' + (wCmp > wNat ? ' · was <span data-amt="' + wCmp + '" data-cur="' + esc(sCur) + '">' + fmt(wCmp, sCur) + '</span>' : '');
+        bCta.href = win.dataset.actUrl;
+        bCta.textContent = 'View deal at ' + sName;
+        if (bVariant) {
+          if (selSize !== 'all' || selColor !== 'all') {
+            var parts = [win.dataset.actCol || '', selSize !== 'all' ? 'size ' + (win.dataset.actSz || selSize) : ''].filter(Boolean);
+            bVariant.innerHTML = parts.length ? 'This price: <strong>' + esc(parts.join(' · ')) + '</strong>' : '';
+            bVariant.hidden = !parts.length;
+          } else {
+            var dv = bVariant.getAttribute('data-def-variant') || '';
+            bVariant.innerHTML = dv ? 'This price: ' + dv : '';
+            bVariant.hidden = !dv;
+          }
+        }
+      }
+      applyCurrency(pdpTbody.closest('main') || document);
+    }
+
+    if (pdpFilters) {
+      var szBtns = pdpFilters.querySelectorAll('[data-pdp-size]');
+      var clBtns = pdpFilters.querySelectorAll('[data-pdp-color]');
+      for (var sb = 0; sb < szBtns.length; sb++) {
+        szBtns[sb].addEventListener('click', function () {
+          selSize = this.getAttribute('data-pdp-size') || 'all';
+          for (var k = 0; k < szBtns.length; k++) szBtns[k].classList.toggle('on', szBtns[k] === this);
+          applyPdpFilters();
+        });
+      }
+      for (var cb = 0; cb < clBtns.length; cb++) {
+        clBtns[cb].addEventListener('click', function () {
+          selColor = this.getAttribute('data-pdp-color') || 'all';
+          for (var k = 0; k < clBtns.length; k++) clBtns[k].classList.toggle('on', clBtns[k] === this);
+          applyPdpFilters();
+        });
+      }
+    }
+    var rstPdp = document.getElementById('pdp-reset');
+    if (rstPdp) rstPdp.addEventListener('click', function () {
+      selSize = 'all'; selColor = 'all';
+      if (pdpFilters) {
+        var allP = pdpFilters.querySelectorAll('[data-pdp-size],[data-pdp-color]');
+        for (var k = 0; k < allP.length; k++) {
+          var v = allP[k].getAttribute('data-pdp-size') || allP[k].getAttribute('data-pdp-color');
+          allP[k].classList.toggle('on', v === 'all');
+        }
+      }
+      applyPdpFilters();
+    });
+
+    var prefSz = getSess('gs_pref_size');
+    if (prefSz) {
+      setSess('gs_pref_size', '');
+      var hitBtn = pdpFilters && pdpFilters.querySelector('[data-pdp-size="' + CSS.escape(prefSz) + '"]');
+      if (hitBtn) hitBtn.click();
+    }
+  }
+
   // ---------- category browsing ----------
   var browse = document.getElementById('browse');
   if (!browse) return;
@@ -296,6 +458,11 @@
     data = d;
     if (hadParams) update(); else { list = data.slice().sort(SORTS.pop); }
     rangeOut.textContent = Number(range.value) >= MAX ? 'Any' : usd(Number(range.value));
+  });
+  grid.addEventListener('click', function (e) {
+    if (!e.target.closest('a.card')) return;
+    var checkedSz = form.querySelector('input[name="z"]:checked');
+    setSess('gs_pref_size', checkedSz ? checkedSz.value : '');
   });
   form.addEventListener('change', function () { update(); });
   range.addEventListener('input', function () { update(); });

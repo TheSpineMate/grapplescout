@@ -33,7 +33,7 @@ function slim(p) {
     updated: p.updated_at,
     options: (p.options || []).map((o) => ({ name: o.name, values: o.values })),
     variants: (p.variants || []).map((v) => ({
-      o1: v.option1, o2: v.option2, o3: v.option3,
+      id: v.id, o1: v.option1, o2: v.option2, o3: v.option3,
       price: v.price, compare: v.compare_at_price, available: v.available,
     })),
     images: (p.images || []).slice(0, 2).map((i) => i.src),

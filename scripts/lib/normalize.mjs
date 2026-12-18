@@ -463,6 +463,7 @@ export function buildCatalog(stores, rawByStore, rates) {
       const variants = p.variants.map((v) => {
         const o = [v.o1, v.o2, v.o3];
         return {
+          id: v.id || null,
           size: sizeIdx >= 0 && o[sizeIdx] ? normSize(o[sizeIdx]) : null,
           colorRaw: colorIdx >= 0 ? o[colorIdx] : null,
           price: Number(v.price), compare: Number(v.compare) || 0, available: !!v.available,
@@ -488,9 +489,21 @@ export function buildCatalog(stores, rawByStore, rates) {
         const cheapest = pool.reduce((a, b) => (b.price < a.price ? b : a));
         let colors = colorRaw ? looseColors(colorRaw) : [];
         if (!colors.length && parsed.colors) colors = parsed.colors;
+        const baseUrl = `https://${store.domain}/products/${p.handle}`;
+        const svMap = new Map();
+        for (const v of live) {
+          const sz = v.size || '';
+          const bk = sz ? (sizeBucket(cat, sz) || sz) : '';
+          const vUsd = Math.round(toUSD(v.price, store.currency) * 100) / 100;
+          const vCmp = v.compare > v.price ? v.compare : 0;
+          const vUrl = v.id ? `${baseUrl}?variant=${v.id}` : baseUrl;
+          const key = `${bk}|${sz}`;
+          const prev = svMap.get(key);
+          if (!prev || v.price < prev[2]) svMap.set(key, [bk, sz, v.price, vUsd, vCmp, vUrl]);
+        }
         const listing = {
           store: store.id,
-          url: `https://${store.domain}/products/${p.handle}`,
+          url: cheapest.id ? `${baseUrl}?variant=${cheapest.id}` : baseUrl,
           title: p.title.trim(),
           colorLabel: colorRaw ? cleanColorLabel(colorRaw) : (colors.length ? colors.map((c) => c[0].toUpperCase() + c.slice(1)).join(' / ') : ''),
           colors,
@@ -500,6 +513,7 @@ export function buildCatalog(stores, rawByStore, rates) {
           usd: Math.round(toUSD(cheapest.price, store.currency) * 100) / 100,
           inStock: live.length > 0,
           sizes: [...new Set(live.map((v) => v.size).filter(Boolean))],
+          sv: [...svMap.values()],
           image: p.images[0] || '',
         };
         // Safety net: below these prices a "gi" or a "rash guard" is an accessory or a data error, not the real item.
