@@ -7,3 +7,4 @@ data/catalog.json
 indexnow.json
 # health of the last fetch, read by the daily check
 health.json
+.claude/
