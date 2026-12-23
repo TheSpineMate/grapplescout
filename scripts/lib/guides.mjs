@@ -6,12 +6,18 @@ export const GUIDES = [
   {
     slug: 'bjj-gi-size-chart',
     published: '2026-12-03',
-    updated: '2026-12-03',
-    title: 'BJJ Gi Size Chart: How to Pick the Right Size (A0–A6, F1–F5, Kids)',
+    updated: '2026-12-23',
+    title: 'BJJ Gi Size Chart: Interactive Size & Shrinkage Calculator (A0-A6, F1-F5, Kids)',
     h1: 'BJJ gi size chart',
-    desc: 'Approximate BJJ gi size chart by height and weight for men (A0–A6), women (F1–F5) and kids, plus what L, H and F mean and how much a gi shrinks.',
+    desc: 'Interactive BJJ gi size & shrinkage calculator by height and weight for men (A0-A6), women (F1-F5) and kids, plus L, H, and IBJJF sleeve rules.',
+    faqs: [
+      ['What BJJ gi size should I buy if I am between two sizes?', 'If the gi is 100% cotton and not pre-shrunk, buy the larger size because warm washes shrink sleeves and pants by 3 to 5%. If you are tall and lean, pick an L cut (e.g. A2L); if broader, pick an H cut (e.g. A2H).'],
+      ['How much does a BJJ gi shrink in the wash?', 'Most untreated pearl weave cotton gis shrink 3 to 5% in hot water or a tumble dryer, mostly in sleeve and pant length. Cold wash and hang dry keeps shrinkage under 1%.'],
+      ['What is the IBJJF sleeve length rule for BJJ gis?', 'With both arms extended straight forward, the gi jacket cuff must reach within 5 cm of your wrist bone and allow at least 7 cm of grip opening inside the sleeve.']
+    ],
     body: ({ link }) => `
-<p class="lead">Gi sizes are not standardised: an A2 from one brand can fit like an A1 from another. Use the chart below to find your starting size, then check the brand's own chart before you buy.</p>
+<p class="lead">Gi sizes are not standardised: an A2 from one brand can fit like an A1 from another. Dial in your exact cut and washing routine with our 3D simulator below, then check the full size tables.</p>
+<div data-guide-lab="bjj-gi-sizer"></div>
 <h2>Adult gi sizes (approximate)</h2>
 <div class="table-wrap"><table class="spec">
 <thead><tr><th>Size</th><th>Height</th><th>Weight</th></tr></thead>
@@ -52,12 +58,18 @@ export const GUIDES = [
   {
     slug: 'how-to-choose-a-bjj-gi',
     published: '2026-12-03',
-    updated: '2026-12-03',
-    title: 'How to Choose a BJJ Gi: Weave, Weight, IBJJF Rules and Budget',
+    updated: '2026-12-23',
+    title: 'How to Choose a BJJ Gi: Interactive Weave, GSM & IBJJF Rules Guide',
     h1: 'How to choose a BJJ gi',
-    desc: 'Everything that matters when buying a BJJ gi: fabric weave, weight in gsm, IBJJF competition rules, colours, shrinkage and what to spend.',
+    desc: 'Interactive weave & GSM fabric inspector plus everything that matters when buying a BJJ gi: pearl vs gold weave, IBJJF rules, colours, and budget.',
+    faqs: [
+      ['Is 350 gsm or 450 gsm better for a daily BJJ gi?', 'A 425 to 450 gsm pearl weave gi is the best everyday balance of durability and breathability. Drop to 300-350 gsm if you train in a hot gym, travel often, or need to make tournament weight.'],
+      ['Which BJJ gi colours are legal in IBJJF competitions?', 'Only solid white, royal blue, and black gis are IBJJF legal, and both jacket and pants must match in colour.'],
+      ['What is the difference between Pearl Weave and Gold Weave?', 'Pearl weave is lighter, dries faster, and is the modern standard; gold weave is thicker, softer, harder to grip, and heavier on the scale.']
+    ],
     body: ({ link }) => `
-<p class="lead">A good gi should fit, survive hundreds of training sessions and, if you compete, pass the IBJJF uniform check. Here is what actually makes a difference.</p>
+<p class="lead">A good gi should fit, survive hundreds of training sessions and, if you compete, pass the IBJJF uniform check. Compare weaves, GSM density, and IBJJF rules in the 3D inspector below.</p>
+<div data-guide-lab="bjj-weave-lab"></div>
 <h2>1. Fabric weave</h2>
 <ul>
 <li><strong>Pearl weave</strong>: the default. Light, comfortable, durable. ${link('/gis/pearl-weave/', 'Pearl weave gis')}</li>
@@ -89,12 +101,18 @@ export const GUIDES = [
   {
     slug: 'no-gi-gear-guide',
     published: '2026-12-03',
-    updated: '2026-12-03',
-    title: 'No-Gi Gear Guide: Rash Guards, Grappling Shorts and Spats',
+    updated: '2026-12-23',
+    title: 'No-Gi Gear Guide: Interactive Rash Guard, Shorts & Ranked Kit Builder',
     h1: 'No-gi gear guide',
-    desc: 'What to wear for no-gi jiu-jitsu and grappling: long vs short sleeve rash guards, ranked rash guards, hybrid and vale tudo shorts, and spats.',
+    desc: 'Interactive no-gi compression kit builder for rash guards, grappling shorts, hybrid shorts, spats, and IBJJF ranked competition gear.',
+    faqs: [
+      ['Should a BJJ rash guard fit tight or loose?', 'A rash guard should sit snug against your torso like compression wear so it never rides up or gives training partners loose fabric to snag.'],
+      ['Do I need pocket-free shorts for no-gi grappling?', 'Yes. Pockets, zippers, and metal buttons break fingers and toes during scrambles and are banned in almost every grappling gym and tournament.'],
+      ['Are long-sleeve or short-sleeve rash guards better?', 'Long sleeves shield your elbows and forearms from mat burn and skin infections; short sleeves run cooler in humid gyms.']
+    ],
     body: ({ link }) => `
-<p class="lead">No-gi kit is simple: a rash guard, shorts with no pockets or zips, and spats if you want extra coverage. The details below help you choose.</p>
+<p class="lead">No-gi kit is simple: a snug rash guard, pocket-free grappling shorts, and spats if you want extra knee coverage. Build your ranked kit and size below.</p>
+<div data-guide-lab="bjj-nogi-kit"></div>
 <h2>Rash guards</h2>
 <ul>
 <li><strong>Long sleeve</strong>: more protection from mat burn and fewer sweaty-arm grips. ${link('/rash-guards/long-sleeve/', 'Long sleeve rash guards')}</li>

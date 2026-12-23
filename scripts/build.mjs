@@ -13,6 +13,14 @@ import {
   syncRedirectsFile,
   enforceUniqueIndexedTitles
 } from './lib/dedup-shield.mjs';
+import {
+  loadReviewsData,
+  computeScoutValueVerdict,
+  buildProductReviewSchema,
+  renderCommunitySection,
+  renderNewsletterBand,
+  renderPrivacyCommunitySection
+} from './lib/community.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readJson = (f) => JSON.parse(fs.readFileSync(path.join(root, f), 'utf8'));
@@ -27,6 +35,7 @@ const catalog = readJson('data/catalog.json');
 const affiliates = readJson('data/affiliates.json').stores || {};
 // Never anything older than HISTORY_START (see lib/history.mjs): used by the price chart and the 30-day lowest price.
 const history = cleanHistory(fs.existsSync(path.join(root, 'data/price-history.json')) ? readJson('data/price-history.json') : {});
+const reviewsData = loadReviewsData(path.join(root, 'data'));
 const OUT = path.join(root, 'dist');
 const VER = Date.now().toString(36);
 const UPDATED = catalog.generatedAt.slice(0, 10);
@@ -234,7 +243,15 @@ function header(p, crumbs) {
 </div></header>`;
 }
 function footer() {
-  return `<footer class="site-foot"><div class="wrap foot-grid">
+  const nlHtml = renderNewsletterBand({
+    siteId: 'grapplescout',
+    siteName: cfg.name,
+    sportLabel: 'BJJ gi and no-gi',
+    apiUrl: cfg.communityApiUrl || '',
+    hasZones: false,
+    containerClass: 'wrap'
+  });
+  return `${nlHtml}<footer class="site-foot"><div class="wrap foot-grid">
 <div><strong>${h(cfg.name)}</strong><p>${h(cfg.tagline)}. Prices are checked automatically every day. Last update: ${UPDATED_HUMAN}.</p>
 <p class="small">${h(cfg.name)} is reader-supported: some store links are affiliate links, and we may earn a commission at no extra cost to you. It never changes the order of prices: the cheapest in-stock offer is always shown first. <a href="${u('/about/#how-we-make-money')}">How we make money</a> · <a href="${u('/privacy/')}">Privacy</a></p></div>
 <div><strong>Compare</strong>${Object.values(CATEGORIES).map((c) => `<a href="${u('/' + c.slug + '/')}">${h(c.plural)}</a>`).join('')}<a href="${u('/deals/')}">Deals</a></div>
@@ -243,23 +260,25 @@ function footer() {
 }
 // Pages Google should not index (no real comparison yet). They stay reachable for visitors and keep passing links.
 const noindexPaths = new Set();
-function layout({ title, desc, path: p, body, jsonld = [], crumbs = null, ogImage = '', crumbsInBanner = false, noindex = false }) {
+function layout({ title, desc, path: p, body, jsonld = [], crumbs = null, ogImage = '', crumbsInBanner = false, noindex = false, hasGuideLab = false }) {
   const ld = [...jsonld];
   if (crumbs) ld.push(breadcrumbLd(crumbs));
   if (noindex) noindexPaths.add(p);
   // Impact (affiliate network) site ownership check: home page only, so the other pages do not change. Impact reads the
   // "value" attribute, not "content": keep it as given.
   const verify = p === '/' && cfg.impactVerification ? `<meta name="impact-site-verification" value="${h(cfg.impactVerification)}">` : '';
+  const extraCss = hasGuideLab ? `<link rel="stylesheet" href="${u('/assets/guides-ui.css')}?v=${VER}">` : '';
+  const extraJs = hasGuideLab ? `<script src="${u('/assets/guides-ui.js')}?v=${VER}" defer></script>` : '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${verify}
 <script>document.documentElement.className='js'</script><link rel="preconnect" href="https://cdn.shopify.com">
 <link rel="preload" href="${u('/assets/fonts/figtree-latin.woff2')}" as="font" type="font/woff2" crossorigin><link rel="preload" href="${u('/assets/fonts/archivo-latin.woff2')}" as="font" type="font/woff2" crossorigin>
 <title>${h(title)}</title><meta name="description" content="${h(desc)}">${noindex ? '<meta name="robots" content="noindex,follow">' : `<link rel="canonical" href="${abs(p)}">`}
 <meta property="og:site_name" content="${h(cfg.name)}"><meta property="og:title" content="${h(title)}"><meta property="og:description" content="${h(desc)}"><meta property="og:url" content="${abs(p)}"><meta property="og:type" content="website">${ogImage ? `<meta property="og:image" content="${h(imgUrl(ogImage, 1000))}">` : ''}
 <meta name="theme-color" content="#ffffff"><link rel="icon" href="${u('/favicon.svg')}" type="image/svg+xml">
-<link rel="stylesheet" href="${u('/assets/style.css')}?v=${VER}">
+<link rel="stylesheet" href="${u('/assets/style.css')}?v=${VER}"><link rel="stylesheet" href="${u('/assets/community.css')}?v=${VER}">${extraCss}
 ${ld.map((x) => `<script type="application/ld+json">${JSON.stringify(x).replace(/</g, '\\u003c')}</script>`).join('\n')}
 <script>window.GS=${JSON.stringify({ base: BASE, rates: catalog.rates })}</script>
-</head><body>${header(p, crumbs)}<main class="wrap">${crumbs && !crumbsInBanner ? breadcrumbs(crumbs) : ''}${body}</main>${footer()}<script src="${u('/assets/app.js')}?v=${VER}" defer></script>${CF_BEACON}</body></html>`;
+</head><body>${header(p, crumbs)}<main class="wrap">${crumbs && !crumbsInBanner ? breadcrumbs(crumbs) : ''}${body}</main>${footer()}<script src="${u('/assets/app.js')}?v=${VER}" defer></script><script src="${u('/assets/community.js')}?v=${VER}" defer></script>${extraJs}${CF_BEACON}</body></html>`;
 }
 
 // ---------- components ----------
@@ -544,6 +563,28 @@ function productPage(p) {
   ].filter((f) => f && f[0]);
   const rangeBar = live.length > 1 && p.maxUsd > p.minUsd
     ? `<div class="range-box" data-ui><span class="range-labels"><span>Low <b>${priceUsd(p.minUsd)}</b></span><span>High <b>${priceUsd(p.maxUsd)}</b></span></span><span class="range-bar"></span></div>` : '';
+  const histFrom = new Date(Date.parse(UPDATED + 'T00:00:00Z') - 29 * 864e5).toISOString().slice(0, 10);
+  const histPts30 = (history[p.slug] || []).filter(([d]) => d >= histFrom && d <= UPDATED);
+  const low30Val = histPts30.length >= 7 ? Math.min(...histPts30.map((pt) => pt[1])) : null;
+  const prodReviews = reviewsData.products?.[p.slug] || null;
+  const verdict = computeScoutValueVerdict({
+    minUsd: p.minUsd,
+    maxUsd: p.maxUsd,
+    savingPct: savings,
+    retailSalePct: p.discount || 0,
+    storeCount: liveStores,
+    low30dUsd: low30Val,
+    has30dLow: histPts30.length >= 7
+  });
+  const communityHtml = renderCommunitySection({
+    siteId: 'grapplescout',
+    siteName: cfg.name,
+    slug: p.slug,
+    verdict,
+    productReviews: prodReviews,
+    apiUrl: cfg.communityApiUrl || '',
+    useDataUi: true
+  });
   const body = `<div class="product"><div class="product-media">${p.image ? `<img src="${h(imgUrl(p.image, 800))}" alt="${h(p.title)}" width="800" height="800">` : ''}</div>
 <div class="product-info"><div class="card-brand">${h(p.brand)}<span data-ui> · ${h(C.plural)}</span></div><h1>${h(p.title)}</h1>
 <div class="facts" data-ui>${facts.map(([t, cls]) => `<span class="fact${cls ? ' ' + cls : ''}">${h(t)}</span>`).join('')}</div>
@@ -557,6 +598,7 @@ ${rangeBar}${isIndexablePdp ? lowest30(p) : ''}<p class="summary">${summary}</p>
 ${pdpSizePills || pdpColorPills ? `<div class="pdp-filters" data-pdp-filters>${pdpSizePills}${pdpColorPills}</div>` : ''}
 <div class="table-wrap"><table class="offers"><thead><tr><th>Store</th><th>Colour</th><th>Price</th><th>Sizes in stock</th><th><span class="sr" data-ui>Link</span></th></tr></thead><tbody id="offers-tbody">${rows(live, true)}${rows(out, false)}<tr id="offers-empty" hidden><td colspan="5" class="small">No store currently has that exact size and colour combination in stock. <button type="button" class="pdp-pill" id="pdp-reset">Show all offers</button></td></tr></tbody></table></div>
 <p class="small muted">Prices as listed by each store on ${UPDATED_HUMAN}, before shipping and local taxes. Converted prices are approximate.</p></section>
+${communityHtml}
 ${sparkline(history[p.slug])}
 ${cols.length ? `<h2>Compare with</h2><div class="chips">${cols.map((c) => `<a class="chip" href="${u(c.path)}">${h(c.h1)}</a>`).join('')}</div>` : ''}
 ${similar.length ? `<h2>Similar price</h2>${grid(similar)}` : ''}
@@ -568,6 +610,7 @@ ${sameBrand.length ? `<h2>More from ${h(p.brand)}</h2>${grid(sameBrand)}` : ''}`
     '@context': 'https://schema.org', '@type': 'Product', name: p.title, sku: p.slug, description: pdpDesc,
     brand: { '@type': 'Brand', name: p.brand }, image: p.image ? [imgUrl(p.image, 800)] : undefined,
     category: C.plural, url: abs(`/p/${p.slug}/`),
+    ...buildProductReviewSchema(prodReviews),
     offers: {
       '@type': 'AggregateOffer', priceCurrency: 'USD',
       lowPrice: round2(Math.min(...live.map((l) => l.usd))), highPrice: round2(Math.max(...live.map((l) => l.usd))),
@@ -717,15 +760,27 @@ const humanDate = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', 
 function guidePages() {
   const link = (p, text) => (collectionPaths.has(p) || !/^\/(gis|rash-guards|shorts|spats|belts)\/.+/.test(p) ? `<a href="${u(p)}">${h(text)}</a>` : h(text));
   for (const g of GUIDES) {
+    const faqHtml = Array.isArray(g.faqs) && g.faqs.length
+      ? `<section class="gl-faq-wrap"><h2>Frequently Asked Questions</h2>${g.faqs.map(([q, a]) => `<details class="gl-faq-item"><summary>${h(q)}</summary><p>${h(a)}</p></details>`).join('')}</section>`
+      : '';
+    const gJsonLd = [{ '@context': 'https://schema.org', '@type': 'Article', headline: g.title, datePublished: g.published, dateModified: g.updated, author: { '@type': 'Organization', name: cfg.name } }];
+    if (Array.isArray(g.faqs) && g.faqs.length) {
+      gJsonLd.push({
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        mainEntity: g.faqs.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } }))
+      });
+    }
     page(`/guides/${g.slug}/`, layout({
       title: `${g.title} | ${cfg.name}`, desc: g.desc, path: `/guides/${g.slug}/`,
       crumbs: [['Home', '/'], ['Guides', '/guides/'], [g.h1, `/guides/${g.slug}/`]],
       crumbsInBanner: true,
-      body: `${pageTop(`<h1>${h(g.h1)}</h1>`, `<p class="banner-lead">Updated ${humanDate(g.updated)}</p>`, [['Home', '/'], ['Guides', '/guides/'], [g.h1, `/guides/${g.slug}/`]])}<article class="prose">${g.body({ link })}</article>`,
-      jsonld: [{ '@context': 'https://schema.org', '@type': 'Article', headline: g.title, datePublished: g.published, dateModified: g.updated, author: { '@type': 'Organization', name: cfg.name } }],
+      hasGuideLab: true,
+      body: `${pageTop(`<h1>${h(g.h1)}</h1>`, `<p class="banner-lead">Interactive 3D Sizing Guide · Updated ${humanDate(g.updated)}</p>`, [['Home', '/'], ['Guides', '/guides/'], [g.h1, `/guides/${g.slug}/`]])}<article class="prose">${g.body({ link })}${faqHtml}</article>`,
+      jsonld: gJsonLd,
     }));
   }
-  page('/guides/', layout({ title: `BJJ Buying Guides | ${cfg.name}`, desc: 'Gi size chart, how to choose a BJJ gi and what to wear for no-gi.', path: '/guides/', crumbs: [['Home', '/'], ['Guides', '/guides/']], crumbsInBanner: true, body: `${pageTop('<h1>Buying guides</h1>', '<p class="banner-lead">Sizing, fabrics, competition rules and what to wear for no-gi.</p>', [['Home', '/'], ['Guides', '/guides/']])}<div class="guides">${GUIDES.map(guideCard).join('')}</div>` }));
+  page('/guides/', layout({ title: `BJJ Buying Guides | ${cfg.name}`, desc: 'Interactive gi size chart, how to choose a BJJ gi and what to wear for no-gi.', path: '/guides/', crumbs: [['Home', '/'], ['Guides', '/guides/']], crumbsInBanner: true, body: `${pageTop('<h1>Buying guides</h1>', '<p class="banner-lead">Interactive 3D sizing tools, fabrics, competition rules and what to wear for no-gi.</p>', [['Home', '/'], ['Guides', '/guides/']])}<div class="guides">${GUIDES.map(guideCard).join('')}</div>` }));
 }
 
 function infoPages() {
@@ -755,16 +810,17 @@ function infoPages() {
 // Privacy policy. Keep it true to the code: no cookies, no accounts, no forms, and only the cookieless Cloudflare Web
 // Analytics counter (CF_BEACON); the only browser storage is the chosen currency (localStorage, see src/app.js).
 // Change POLICY_DATE whenever the text changes.
-const POLICY_DATE = 'December 10, 2026';
+const POLICY_DATE = 'December 23, 2026';
 function privacyPage() {
   page('/privacy/', layout({
     title: `Privacy Policy | ${cfg.name}`,
-    desc: `${cfg.name} uses no cookies and no accounts, and counts visits with a cookieless tool. What happens when you search, filter, and click through to a store.`,
+    desc: `${cfg.name} uses no cookies and no accounts, and counts visits with a cookieless tool. How optional newsletters, ratings, and store links work.`,
     path: '/privacy/', crumbs: [['Home', '/'], ['Privacy', '/privacy/']],
     body: `<article class="prose"><h1>Privacy policy</h1>
 <p class="small">Last updated: ${POLICY_DATE}</p>
 <h2>The short version</h2>
-<p>${h(cfg.name)} has no cookies, no advertising scripts, no user accounts and no forms. We count visits with Cloudflare Web Analytics, a tool that uses no cookies, does not identify you and does not follow you from one site to another. We do not collect, store or sell personal information about you.</p>
+<p>${h(cfg.name)} has no cookies, no advertising scripts and no user accounts. We count visits with Cloudflare Web Analytics, a tool that uses no cookies, does not identify you and does not follow you from one site to another. We only receive personal data if you explicitly sign up for our weekly newsletter or voluntarily post a gear rating/review.</p>
+${renderPrivacyCommunitySection(cfg.name)}
 <h2>Search, filters and currency</h2>
 <p>Search and filters run entirely in your browser: the product list is downloaded as a file and filtered on your device, so what you type is never sent to us. Your filter choices are written into the page address so you can share or bookmark a filtered list.</p>
 <p>The currency you pick (USD, EUR, GBP, CAD or AUD) is remembered in your browser's local storage so the next page opens in the same currency. It stays on your device and is never sent to us. If you never pick one, the currency is guessed from your browser's language setting, also on your device. You can clear it at any time by clearing this site's data in your browser.</p>
