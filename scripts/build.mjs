@@ -19,6 +19,7 @@ import {
   buildProductReviewSchema,
   renderCommunitySection,
   renderNewsletterBand,
+  injectGuideNewsletter,
   renderPrivacyCommunitySection
 } from './lib/community.mjs';
 
@@ -242,8 +243,8 @@ function header(p, crumbs) {
 <label class="cur"><span class="sr">Currency</span><select id="cur" aria-label="Currency"><option>USD</option><option>EUR</option><option>GBP</option><option>CAD</option><option>AUD</option></select></label></div>
 </div></header>`;
 }
-function footer() {
-  const nlHtml = renderNewsletterBand({
+function footer(hideNewsletter = false) {
+  const nlHtml = hideNewsletter ? '' : renderNewsletterBand({
     siteId: 'grapplescout',
     siteName: cfg.name,
     sportLabel: 'BJJ gi and no-gi',
@@ -278,7 +279,7 @@ function layout({ title, desc, path: p, body, jsonld = [], crumbs = null, ogImag
 <link rel="stylesheet" href="${u('/assets/style.css')}?v=${VER}"><link rel="stylesheet" href="${u('/assets/community.css')}?v=${VER}">${extraCss}
 ${ld.map((x) => `<script type="application/ld+json">${JSON.stringify(x).replace(/</g, '\\u003c')}</script>`).join('\n')}
 <script>window.GS=${JSON.stringify({ base: BASE, rates: catalog.rates })}</script>
-</head><body>${header(p, crumbs)}<main class="wrap">${crumbs && !crumbsInBanner ? breadcrumbs(crumbs) : ''}${body}</main>${footer()}<script src="${u('/assets/app.js')}?v=${VER}" defer></script><script src="${u('/assets/community.js')}?v=${VER}" defer></script>${extraJs}${CF_BEACON}</body></html>`;
+</head><body>${header(p, crumbs)}<main class="wrap">${crumbs && !crumbsInBanner ? breadcrumbs(crumbs) : ''}${body}</main>${footer(p === '/')}<script src="${u('/assets/app.js')}?v=${VER}" defer></script><script src="${u('/assets/community.js')}?v=${VER}" defer></script>${extraJs}${CF_BEACON}</body></html>`;
 }
 
 // ---------- components ----------
@@ -699,6 +700,7 @@ function homePage() {
 <div class="how-step"><span class="how-n">3</span><strong>You pick the best deal</strong><span>The cheapest in-stock offer always comes first, with the sizes each store has left.</span></div></section>
 <h2>Popular comparisons</h2><div class="chips">${popular.map((p) => `<a class="chip" href="${u(p)}">${h(colByPath.get(p).h1)}</a>`).join('')}</div>
 ${deals.length ? `<h2>Today's best deals <a class="more" href="${u('/deals/')}">All deals →</a></h2>${grid(deals)}` : ''}
+${renderNewsletterBand({ siteId: 'grapplescout', siteName: cfg.name, sportLabel: 'BJJ gi and no-gi', apiUrl: cfg.communityApiUrl || '', hasZones: false, variant: 'home', containerClass: 'nl-home-inner' })}
 ${compared.length ? `<h2>Most compared</h2>${grid(compared)}` : ''}
 <h2>Buying guides</h2><div class="guides">${GUIDES.map(guideCard).join('')}</div>`;
   page('/', layout({
@@ -724,7 +726,7 @@ function dealsPage() {
     desc: `${items.length} BJJ gis, rash guards, shorts and spats currently discounted by 15% or more. Checked ${UPDATED_HUMAN}.`,
     path: '/deals/', crumbs: [['Home', '/'], ['Deals', '/deals/']],
     crumbsInBanner: true,
-    body: `${pageTop('<h1>BJJ gear deals today</h1>', `<p class="banner-lead">${items.length} products discounted by at least 15% at one or more stores, checked ${UPDATED_HUMAN}.</p>`, [['Home', '/'], ['Deals', '/deals/']], items)}${sections}`,
+    body: `${pageTop('<h1>BJJ gear deals today</h1>', `<p class="banner-lead">${items.length} products discounted by at least 15% at one or more stores, checked ${UPDATED_HUMAN}.</p>`, [['Home', '/'], ['Deals', '/deals/']], items)}${renderNewsletterBand({ siteId: 'grapplescout', siteName: cfg.name, sportLabel: 'BJJ gi and no-gi', apiUrl: cfg.communityApiUrl || '', hasZones: false, variant: 'deals' })}${sections}`,
   }));
 }
 
@@ -776,7 +778,7 @@ function guidePages() {
       crumbs: [['Home', '/'], ['Guides', '/guides/'], [g.h1, `/guides/${g.slug}/`]],
       crumbsInBanner: true,
       hasGuideLab: true,
-      body: `${pageTop(`<h1>${h(g.h1)}</h1>`, `<p class="banner-lead">Interactive 3D Sizing Guide · Updated ${humanDate(g.updated)}</p>`, [['Home', '/'], ['Guides', '/guides/'], [g.h1, `/guides/${g.slug}/`]])}<article class="prose">${g.body({ link })}${faqHtml}</article>`,
+      body: `${pageTop(`<h1>${h(g.h1)}</h1>`, `<p class="banner-lead">Interactive 3D Sizing Guide · Updated ${humanDate(g.updated)}</p>`, [['Home', '/'], ['Guides', '/guides/'], [g.h1, `/guides/${g.slug}/`]])}<article class="prose">${injectGuideNewsletter(g.body({ link }), renderNewsletterBand({ siteId: 'grapplescout', siteName: cfg.name, sportLabel: 'BJJ gi and no-gi', apiUrl: cfg.communityApiUrl || '', hasZones: false, variant: 'guide' }))}${faqHtml}</article>`,
       jsonld: gJsonLd,
     }));
   }
