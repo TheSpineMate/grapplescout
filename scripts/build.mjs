@@ -22,6 +22,7 @@ import {
   injectGuideNewsletter,
   renderPrivacyCommunitySection
 } from './lib/community.mjs';
+import { renderGuideTierHub } from './lib/tiered-links.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const readJson = (f) => JSON.parse(fs.readFileSync(path.join(root, f), 'utf8'));
@@ -539,7 +540,13 @@ function productPage(p) {
 <td><a class="btn${inStock && l === best ? '' : ' ghost'}" data-row-deal href="${h(outLink(l))}" target="_blank" rel="sponsored nofollow noopener">${inStock ? 'View deal' : 'Check'}</a></td></tr>`).join('');
   const similar = byCat[p.cat].filter((q) => q.slug !== p.slug && q.audience === p.audience).sort((a, b) => Math.abs(a.minUsd - p.minUsd) - Math.abs(b.minUsd - p.minUsd)).slice(0, 8);
   const sameBrand = byCat[p.cat].filter((q) => q.slug !== p.slug && q.brand === p.brand).slice(0, 4);
-  const cols = (memberOf.get(p.slug) || []).slice(0, 12);
+  const cols = (memberOf.get(p.slug) || [])
+    .slice()
+    .sort((a, b) => Number(Boolean(b.indexable)) - Number(Boolean(a.indexable)) || (b.multi || 0) - (a.multi || 0))
+    .slice(0, 10);
+  const pdpGuide = p.cat === 'gi'
+    ? { path: '/guides/bjj-gi-size-chart/', label: '3D BJJ Gi Size Calculator' }
+    : { path: '/guides/no-gi-gear-guide/', label: 'Interactive No-Gi Kit Builder' };
   const summary = `The ${h(p.title)} is listed by ${plural(p.stores.length, 'store')} we track. The best price today is ${priceNative(best.price, best.currency)} at ${h(storeName(best.store))}${p.fewSizes ? ` (${bestColour ? `${h(bestColour)}, ` : ''}${h(onlyText(p.fewSizes))})` : ''}${savings >= 5 ? `, ${savings}% less than the most expensive in-stock offer` : ''}${p.discount >= 5 ? `, and ${p.discount}% below its regular price` : ''}.`;
   const liveStores = liveStoreCount(p);
   const liveMerchants = liveMerchantCount(p);
@@ -601,7 +608,7 @@ ${pdpSizePills || pdpColorPills ? `<div class="pdp-filters" data-pdp-filters>${p
 <p class="small muted">Prices as listed by each store on ${UPDATED_HUMAN}, before shipping and local taxes. Converted prices are approximate.</p></section>
 ${communityHtml}
 ${sparkline(history[p.slug])}
-${cols.length ? `<h2>Compare with</h2><div class="chips">${cols.map((c) => `<a class="chip" href="${u(c.path)}">${h(c.h1)}</a>`).join('')}</div>` : ''}
+${cols.length ? `<h2>Compare with</h2><div class="chips">${cols.map((c) => `<a class="chip" href="${u(c.path)}">${h(c.h1)}</a>`).join('')}<a class="chip" href="${u(pdpGuide.path)}">${h(pdpGuide.label)}</a></div>` : `<h2>Sizing &amp; Buying Guide</h2><div class="chips"><a class="chip" href="${u(pdpGuide.path)}">${h(pdpGuide.label)}</a><a class="chip" href="${u('/' + C.slug + '/')}">All ${h(C.plural)}</a></div>`}
 ${similar.length ? `<h2>Similar price</h2>${grid(similar)}` : ''}
 ${sameBrand.length ? `<h2>More from ${h(p.brand)}</h2>${grid(sameBrand)}` : ''}`;
   const pdpDesc = isIndexablePdp
@@ -761,7 +768,25 @@ function brandsPages() {
 const humanDate = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
 function guidePages() {
   const link = (p, text) => (collectionPaths.has(p) || !/^\/(gis|rash-guards|shorts|spats|belts)\/.+/.test(p) ? `<a href="${u(p)}">${h(text)}</a>` : h(text));
+  const topGuideBrands = brandList
+    .map((b) => {
+      const it = products.filter((p) => p.brand === b);
+      const multi = it.filter(isCompared).length;
+      return { name: b, slug: slugify(b), multi, indexable: it.length >= cfg.minCollectionSize && multi >= MIN_COMPARED };
+    })
+    .filter((b) => b.indexable)
+    .sort((a, b) => b.multi - a.multi);
+  const guideCats = Object.values(CATEGORIES).map((c) => ({ path: `/${c.slug}/`, plural: c.plural }));
   for (const g of GUIDES) {
+    const hubHtml = renderGuideTierHub({
+      currentSlug: g.slug,
+      allGuides: GUIDES,
+      categories: guideCats,
+      collections: allCollections,
+      topBrands: topGuideBrands,
+      basePrefix: BASE,
+      chipStyle: 'chip'
+    });
     const faqHtml = Array.isArray(g.faqs) && g.faqs.length
       ? `<section class="gl-faq-wrap"><h2>Frequently Asked Questions</h2>${g.faqs.map(([q, a]) => `<details class="gl-faq-item"><summary>${h(q)}</summary><p>${h(a)}</p></details>`).join('')}</section>`
       : '';
@@ -778,7 +803,7 @@ function guidePages() {
       crumbs: [['Home', '/'], ['Guides', '/guides/'], [g.h1, `/guides/${g.slug}/`]],
       crumbsInBanner: true,
       hasGuideLab: true,
-      body: `${pageTop(`<h1>${h(g.h1)}</h1>`, `<p class="banner-lead">Interactive 3D Sizing Guide · Updated ${humanDate(g.updated)}</p>`, [['Home', '/'], ['Guides', '/guides/'], [g.h1, `/guides/${g.slug}/`]])}<article class="prose">${injectGuideNewsletter(g.body({ link }), renderNewsletterBand({ siteId: 'grapplescout', siteName: cfg.name, sportLabel: 'BJJ gi and no-gi', apiUrl: cfg.communityApiUrl || '', hasZones: false, variant: 'guide' }))}${faqHtml}</article>`,
+      body: `${pageTop(`<h1>${h(g.h1)}</h1>`, `<p class="banner-lead">Interactive 3D Sizing Guide · Updated ${humanDate(g.updated)}</p>`, [['Home', '/'], ['Guides', '/guides/'], [g.h1, `/guides/${g.slug}/`]])}<article class="prose">${injectGuideNewsletter(g.body({ link }), renderNewsletterBand({ siteId: 'grapplescout', siteName: cfg.name, sportLabel: 'BJJ gi and no-gi', apiUrl: cfg.communityApiUrl || '', hasZones: false, variant: 'guide' }))}${hubHtml}${faqHtml}</article>`,
       jsonld: gJsonLd,
     }));
   }
