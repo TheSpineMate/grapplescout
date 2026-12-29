@@ -101,8 +101,8 @@
       "linkTemplate": ""
     },
     "mmawarehouse": {
-      "status": "pending",
-      "linkTemplate": ""
+      "status": "active",
+      "linkTemplate": "{url}?sca_ref=13035469.fohG3KX61JV7hT2O"
     },
     "budovideos": {
       "status": "pending",
