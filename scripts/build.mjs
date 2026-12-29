@@ -16,6 +16,7 @@ import {
 import {
   loadReviewsData,
   computeScoutValueVerdict,
+  computeNewsletterDealStats,
   buildProductReviewSchema,
   renderCommunitySection,
   renderNewsletterBand,
@@ -223,6 +224,7 @@ const memberOf = new Map(); // product slug -> collections it appears in
 for (const c of allCollections) for (const p of c.items) { if (!memberOf.has(p.slug)) memberOf.set(p.slug, []); memberOf.get(p.slug).push(c); }
 const brandList = [...new Set(products.map((p) => p.brand))].sort((a, b) => a.localeCompare(b));
 const storeCount = catalog.stores.filter((s) => s.listings > 0).length;
+const nlDealStats = computeNewsletterDealStats(products);
 
 // ---------- layout ----------
 function breadcrumbs(crumbs) {
@@ -251,14 +253,16 @@ function footer(hideNewsletter = false) {
     sportLabel: 'BJJ gi and no-gi',
     apiUrl: cfg.communityApiUrl || '',
     hasZones: false,
-    containerClass: 'wrap'
+    containerClass: 'wrap',
+    dealStats: nlDealStats
   });
   return `${nlHtml}<footer class="site-foot"><div class="wrap foot-grid">
-<div><strong>${h(cfg.name)}</strong><p>${h(cfg.tagline)}. Prices are checked automatically every day. Last update: ${UPDATED_HUMAN}.</p>
+<div><strong>${h(cfg.name)}</strong><p>${h(cfg.tagline)}. Independent daily price checks across specialist stores.</p>
+<div class="foot-live"><span class="foot-live-dot" aria-hidden="true"></span>Checked daily · ${storeCount} stores · ${brandList.length} brands</div>
 <p class="small">${h(cfg.name)} is reader-supported: some store links are affiliate links, and we may earn a commission at no extra cost to you. It never changes the order of prices: the cheapest in-stock offer is always shown first. <a href="${u('/about/#how-we-make-money')}">How we make money</a> · <a href="${u('/privacy/')}">Privacy</a></p></div>
 <div><strong>Compare</strong>${Object.values(CATEGORIES).map((c) => `<a href="${u('/' + c.slug + '/')}">${h(c.plural)}</a>`).join('')}<a href="${u('/deals/')}">Deals</a></div>
 <div><strong>Learn</strong>${GUIDES.map((g) => `<a href="${u('/guides/' + g.slug + '/')}">${h(g.h1)}</a>`).join('')}<a href="${u('/brands/')}">All brands</a><a href="${u('/stores/')}">Stores we track</a><a href="${u('/about/')}">How we compare</a><a href="${u('/privacy/')}">Privacy</a></div>
-</div><div class="wrap small foot-credit">Photos: <a href="https://unsplash.com/?utm_source=${encodeURIComponent(cfg.name)}&amp;utm_medium=referral" target="_blank" rel="noopener">Unsplash</a>. Product images belong to their brands.</div></footer>`;
+</div><div class="wrap small foot-credit">Last update: ${UPDATED_HUMAN} · Photos: <a href="https://unsplash.com/?utm_source=${encodeURIComponent(cfg.name)}&amp;utm_medium=referral" target="_blank" rel="noopener">Unsplash</a>. Product images belong to their brands.</div></footer>`;
 }
 // Pages Google should not index (no real comparison yet). They stay reachable for visitors and keep passing links.
 const noindexPaths = new Set();
@@ -280,7 +284,7 @@ function layout({ title, desc, path: p, body, jsonld = [], crumbs = null, ogImag
 <link rel="stylesheet" href="${u('/assets/style.css')}?v=${VER}"><link rel="stylesheet" href="${u('/assets/community.css')}?v=${VER}">${extraCss}
 ${ld.map((x) => `<script type="application/ld+json">${JSON.stringify(x).replace(/</g, '\\u003c')}</script>`).join('\n')}
 <script>window.GS=${JSON.stringify({ base: BASE, rates: catalog.rates })}</script>
-</head><body>${header(p, crumbs)}<main class="wrap">${crumbs && !crumbsInBanner ? breadcrumbs(crumbs) : ''}${body}</main>${footer(p === '/')}<script src="${u('/assets/app.js')}?v=${VER}" defer></script><script src="${u('/assets/community.js')}?v=${VER}" defer></script>${extraJs}${CF_BEACON}</body></html>`;
+</head><body>${header(p, crumbs)}<main class="wrap">${crumbs && !crumbsInBanner ? breadcrumbs(crumbs) : ''}${body}</main>${footer(p === '/' || p === '/deals/' || (p.startsWith('/guides/') && p !== '/guides/'))}<script src="${u('/assets/app.js')}?v=${VER}" defer></script><script src="${u('/assets/community.js')}?v=${VER}" defer></script>${extraJs}${CF_BEACON}</body></html>`;
 }
 
 // ---------- components ----------
@@ -707,7 +711,7 @@ function homePage() {
 <div class="how-step"><span class="how-n">3</span><strong>You pick the best deal</strong><span>The cheapest in-stock offer always comes first, with the sizes each store has left.</span></div></section>
 <h2>Popular comparisons</h2><div class="chips">${popular.map((p) => `<a class="chip" href="${u(p)}">${h(colByPath.get(p).h1)}</a>`).join('')}</div>
 ${deals.length ? `<h2>Today's best deals <a class="more" href="${u('/deals/')}">All deals →</a></h2>${grid(deals)}` : ''}
-${renderNewsletterBand({ siteId: 'grapplescout', siteName: cfg.name, sportLabel: 'BJJ gi and no-gi', apiUrl: cfg.communityApiUrl || '', hasZones: false, variant: 'home', containerClass: 'nl-home-inner' })}
+${renderNewsletterBand({ siteId: 'grapplescout', siteName: cfg.name, sportLabel: 'BJJ gi and no-gi', apiUrl: cfg.communityApiUrl || '', hasZones: false, variant: 'home', containerClass: 'nl-home-inner', dealStats: nlDealStats })}
 ${compared.length ? `<h2>Most compared</h2>${grid(compared)}` : ''}
 <h2>Buying guides</h2><div class="guides">${GUIDES.map(guideCard).join('')}</div>`;
   page('/', layout({
@@ -733,7 +737,7 @@ function dealsPage() {
     desc: `${items.length} BJJ gis, rash guards, shorts and spats currently discounted by 15% or more. Checked ${UPDATED_HUMAN}.`,
     path: '/deals/', crumbs: [['Home', '/'], ['Deals', '/deals/']],
     crumbsInBanner: true,
-    body: `${pageTop('<h1>BJJ gear deals today</h1>', `<p class="banner-lead">${items.length} products discounted by at least 15% at one or more stores, checked ${UPDATED_HUMAN}.</p>`, [['Home', '/'], ['Deals', '/deals/']], items)}${renderNewsletterBand({ siteId: 'grapplescout', siteName: cfg.name, sportLabel: 'BJJ gi and no-gi', apiUrl: cfg.communityApiUrl || '', hasZones: false, variant: 'deals' })}${sections}`,
+    body: `${pageTop('<h1>BJJ gear deals today</h1>', `<p class="banner-lead">${items.length} products discounted by at least 15% at one or more stores, checked ${UPDATED_HUMAN}.</p>`, [['Home', '/'], ['Deals', '/deals/']], items)}${renderNewsletterBand({ siteId: 'grapplescout', siteName: cfg.name, sportLabel: 'BJJ gi and no-gi', apiUrl: cfg.communityApiUrl || '', hasZones: false, variant: 'deals', dealStats: nlDealStats })}${sections}`,
   }));
 }
 
@@ -803,7 +807,7 @@ function guidePages() {
       crumbs: [['Home', '/'], ['Guides', '/guides/'], [g.h1, `/guides/${g.slug}/`]],
       crumbsInBanner: true,
       hasGuideLab: true,
-      body: `${pageTop(`<h1>${h(g.h1)}</h1>`, `<p class="banner-lead">Interactive 3D Sizing Guide · Updated ${humanDate(g.updated)}</p>`, [['Home', '/'], ['Guides', '/guides/'], [g.h1, `/guides/${g.slug}/`]])}<article class="prose">${injectGuideNewsletter(g.body({ link }), renderNewsletterBand({ siteId: 'grapplescout', siteName: cfg.name, sportLabel: 'BJJ gi and no-gi', apiUrl: cfg.communityApiUrl || '', hasZones: false, variant: 'guide' }))}${hubHtml}${faqHtml}</article>`,
+      body: `${pageTop(`<h1>${h(g.h1)}</h1>`, `<p class="banner-lead">Interactive 3D Sizing Guide · Updated ${humanDate(g.updated)}</p>`, [['Home', '/'], ['Guides', '/guides/'], [g.h1, `/guides/${g.slug}/`]])}<article class="prose">${injectGuideNewsletter(g.body({ link }), renderNewsletterBand({ siteId: 'grapplescout', siteName: cfg.name, sportLabel: 'BJJ gi and no-gi', apiUrl: cfg.communityApiUrl || '', hasZones: false, variant: 'guide', dealStats: nlDealStats }))}${hubHtml}${faqHtml}</article>`,
       jsonld: gJsonLd,
     }));
   }
